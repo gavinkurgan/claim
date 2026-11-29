@@ -78,7 +78,10 @@ namespace Vaultbreakers.Runtime.Board
                 BotDifficulty level = req.SeatIsBot[i] && req.SeatBotDifficulty != null ? req.SeatBotDifficulty[i] : BotDifficulty.Normal;
                 bots.Set(i, new HunterBot(level, req.Seed * 31UL + (ulong)i));
             }
-            _match = new MatchController(state, new EventBus()) { AutoPlayer = bots, MonsterBrain = new MonsterBrain() };
+            _match = new MatchController(state, new EventBus())
+            {
+                AutoPlayer = bots, MonsterBrain = new MonsterBrain(), WaveMonsterFactory = tier => MonsterFor(db, tier)
+            };
 
             // Content can override the overtime Pursuer with an EnemyDefinition whose id is "pursuer".
             EnemyDefinition pursuer = db.Get<EnemyDefinition>("pursuer");

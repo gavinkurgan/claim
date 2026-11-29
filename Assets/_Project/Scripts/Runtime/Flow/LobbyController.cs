@@ -35,6 +35,8 @@ namespace Vaultbreakers.Runtime.Flow
         [SerializeField] private Button timeLimitButton;
         [SerializeField] private TMP_Text timerLabel;
         [SerializeField] private Button timerButton;
+        [SerializeField] private TMP_Text wavesLabel;
+        [SerializeField] private Button wavesButton;
         [SerializeField] private Button fillBotsButton;
         [SerializeField] private Button startButton;
         [SerializeField] private TMP_Text startWarning;
@@ -52,6 +54,7 @@ namespace Vaultbreakers.Runtime.Flow
         private int _preset;
         private TimeLimitChoice _timeLimit = TimeLimitChoice.PursuersSuddenDeath;
         private int _timer;
+        private bool _waves = true;
 
         private void Awake()
         {
@@ -74,6 +77,7 @@ namespace Vaultbreakers.Runtime.Flow
             nextPreset.onClick.AddListener(() => { _preset = (_preset + 1) % _presets.Count; Refresh(); });
             timeLimitButton.onClick.AddListener(() => { _timeLimit = (TimeLimitChoice)(((int)_timeLimit + 1) % 3); Refresh(); });
             timerButton.onClick.AddListener(() => { _timer = (_timer + 1) % TimerPresets.Length; Refresh(); });
+            wavesButton.onClick.AddListener(() => { _waves = !_waves; Refresh(); });
             fillBotsButton.onClick.AddListener(FillBots);
             startButton.onClick.AddListener(StartMatch);
 
@@ -124,9 +128,10 @@ namespace Vaultbreakers.Runtime.Flow
             }
 
             if (_presets.Count > 0) presetLabel.SetText($"{Preset.config.Family}: {Preset.DisplayName}");
-            timeLimitLabel.SetText(_timeLimit == TimeLimitChoice.PursuersSuddenDeath ? "Time limit: Pursuers + sudden death"
-                : _timeLimit == TimeLimitChoice.Pursuers ? "Time limit: Pursuers" : "Time limit: Vault collapse");
+            timeLimitLabel.SetText(_timeLimit == TimeLimitChoice.PursuersSuddenDeath ? "Time limit: Reclaimers + sudden death"
+                : _timeLimit == TimeLimitChoice.Pursuers ? "Time limit: Reclaimers" : "Time limit: Vault collapse");
             timerLabel.SetText($"Decision timer: {TimerPresets[_timer]}");
+            wavesLabel.SetText(_waves ? "Dread waves: On (monsters escalate)" : "Dread waves: Off");
 
             string reason = _presets.Count == 0 ? "No rulesets in the GameDatabase."
                 : LobbyRules.CanStart(Preset.config.Family, _seats.OccupiedCount, _seats.HumanCount);
@@ -140,6 +145,7 @@ namespace Vaultbreakers.Runtime.Flow
             RulesetConfig rules = Preset.CreateConfig();
             rules.TimeLimit = _timeLimit == TimeLimitChoice.Collapse ? TimeLimitRule.Collapse : TimeLimitRule.Pursuers;
             rules.OvertimeSuddenDeath = _timeLimit == TimeLimitChoice.PursuersSuddenDeath;
+            rules.DreadWaves = _waves;
             ApplyTimerPreset(rules.Timer, _timer);
 
             var ids = new List<string>(); var bots = new List<bool>(); var levels = new List<BotDifficulty>();

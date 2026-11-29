@@ -17,6 +17,8 @@ Unity 6 LTS · C# · URP · Windows (Steam) first, Nintendo Switch second.
 | [05 Procedural Generation](docs/05_Procedural_Generation.md) | Dungeon pipeline + fairness pass, treasure, spawning, event deck, difficulty, Omens |
 | [06 Production Plan](docs/06_Production_Plan.md) | MVP → Vertical Slice → Early Access → 1.0 roadmaps, task breakdowns, MoSCoW, risks |
 | [07 Art Direction](docs/07_Art_Direction.md) | Pipeline, character/environment/UI style, animation lists, optimization, polygon budgets |
+| [10 Dread Waves & Balance Round 4](docs/10_Dread_Waves_and_Balance_Round.md) | Escalation waves, Reclaimer telegraph, Delver re-tune, corrected bot difficulty |
+| [11 Content Catalog](docs/11_Content_Catalog.md) | What classes, items, familiars, monsters and art exist today vs designed |
 | [09 Overtime Pursuers & Bot Players](docs/09_Overtime_Pursuers_and_Bots.md) | Time-limit options (collapse vs relic-hunting Pursuers + sudden death), lobby bots with difficulty, simulation results |
 | [08 Rivalry End-Condition Evaluation](docs/08_Rivalry_End_Condition_Evaluation.md) | Grab vs Grab & Escape vs Heist vs **Grab & Hold** across 2,400 simulated matches; decision, bugs found, Delver tuning |
 
@@ -35,7 +37,7 @@ registry, save/platform/Addressables services);
 
 ## Run the tests (no Unity needed)
 ```bash
-dotnet test Tests.DotNet                       # 42 tests, ~1 s
+dotnet test Tests.DotNet                       # 45 tests, ~1 s
 dotnet test Tests.DotNet --filter "FullyQualifiedName~BalanceSimulation" --logger "console;verbosity=detailed"
                                                # 300 all-bot matches of the default Relic Race
 dotnet test Tests.DotNet --filter "FullyQualifiedName~RivalryEvaluation" --logger "console;verbosity=detailed"

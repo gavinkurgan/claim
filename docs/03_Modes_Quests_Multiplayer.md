@@ -81,7 +81,8 @@ boss loot. Uses existing rules: switch `PvpAttacks`/`AllowSteal` on at a story t
 ┌──────────────────────────── LOBBY ────────────────────────────────┐
 │ Seats 1–6: [press any button to join] [add bot ▸ Easy/Normal/Hard]│
 │ [Fill with bots]   Rivalry needs 3+ hunters (bots count)           │
-│ Time limit: [Pursuers + sudden death | Pursuers | Vault collapse]  │
+│ Time limit: [Reclaimers + sudden death | Reclaimers | Vault collapse]│
+│ Dread waves: [On | Off]                                            │
 │ Hunter + deck (Power Rating 62) per seat                          │
 │ Mutators: Timer [Off|Relaxed|Standard|Blitz|Chess] · Decks [Sealed│
 │ |Standard] · Dread [Short|Normal|Long] · Secret Bounties [on/off] │

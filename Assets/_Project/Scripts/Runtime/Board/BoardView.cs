@@ -38,6 +38,9 @@ namespace Vaultbreakers.Runtime.Board
 
         public bool IsIdle => !_playing && _presentation.Count == 0;
 
+        /// <summary>Big centre-screen banners (UI subscribes): Dread waves, Reclaimers incoming / released, relics reclaimed.</summary>
+        public event System.Action<string> Announce;
+
         public void Construct(MatchController match, AssetService assets)
         {
             _match = match;
@@ -46,6 +49,11 @@ namespace Vaultbreakers.Runtime.Board
             match.Bus.Subscribe<UnitDamaged>(e => _presentation.Enqueue(Flash(e.UnitId)));
             match.Bus.Subscribe<UnitKnockedOut>(e => _presentation.Enqueue(KnockOut(e.UnitId)));
             match.Bus.Subscribe<AttackResolved>(e => _presentation.Enqueue(Wait(0.25f)));
+            match.Bus.Subscribe<DreadWave>(e => _presentation.Enqueue(Banner($"The vault stirs… {e.Spawned} monsters emerge", 1.2f)));
+            match.Bus.Subscribe<PursuersIncoming>(e => _presentation.Enqueue(Banner("The Reclaimers are coming — next round!", 1.8f)));
+            match.Bus.Subscribe<PursuersReleased>(e => _presentation.Enqueue(Banner(e.Reinforcement
+                ? "Another Reclaimer arrives" : "THE RECLAIMERS HAVE COME FOR THE RELICS", 2.0f)));
+            match.Bus.Subscribe<RelicsCaptured>(e => _presentation.Enqueue(Banner("A relic is reclaimed by the vault!", 1.2f)));
         }
 
         public void BuildDungeon(DungeonResult d)
@@ -117,6 +125,13 @@ namespace Vaultbreakers.Runtime.Board
         }
 
         private static IEnumerator Wait(float s) { yield return new WaitForSeconds(s); }
+
+        /// <summary>Holds the presentation queue so a banner (and its siren/camera cut, wired in the UI) can't be missed.</summary>
+        private IEnumerator Banner(string text, float seconds)
+        {
+            Announce?.Invoke(text);
+            yield return new WaitForSeconds(seconds);
+        }
 
         private GameObject PrefabFor(TileType t)
         {

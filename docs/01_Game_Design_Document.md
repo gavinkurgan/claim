@@ -68,7 +68,8 @@ about to jump you? Grab treasure, survive the monsters, and get out before the *
 ### Round structure
 1. **Hunter turns** in seat order. The first seat rotates every round (fairness in competitive play).
 2. **World phase:** monsters act (utility AI), hazards tick, events resolve, **Dread +1**. Every 4 Dread: an
-   escalation (wave spawn, elite promotion, a corridor collapses; *designed, not yet implemented*). At Dread max, by
+   escalation: the vault refills toward its starting monster count + 2 per wave, and one monster is promoted to
+   Elite (implemented, toggle in lobby; corridor collapses are still design-only). At Dread max, by
    lobby option, either the vault collapses or **overtime Pursuers** drop in to hunt relic holders, with sudden death
    (the Rivalry default; see [doc 09](09_Overtime_Pursuers_and_Bots.md)).
 
@@ -95,10 +96,10 @@ Six launch classes, each a distinct relationship with **movement, loot, and reac
 | **Duelist** | Melee skirmisher | 26 | 2 | 1 | 2 | 1 | 3 | *Riposte* — winning a Counter draws a card | Counter-heavy; punishes attackers |
 | **Ranger** | Ranged control | 24 | 1 | 0 | 2 | 3 | 3 | *Steady Aim* — Strike +1 if you haven't moved this turn | Strikes + trap Tricks; −1 pip when attacking adjacent |
 | **Arcanist** | Area / elements | 22 | 2 | 0 | 1 | 2 | 2 | *Conduit* — elemental terrain interactions are amplified | Tricks that combo with water/lava/rubble |
-| **Delver** | Treasure specialist | 26 | 1 | 1 | 1 | 1 | 5 | *Treasure Sense* — hidden caches within 4 tiles are visible; +1 Luck | Dash-heavy; draw/AP tricks; the egg finder |
+| **Delver** | Treasure specialist | 30 | 1 | 1 | 1 | 1 | 5 | *Treasure Sense* — hidden caches within 4 tiles are visible; +1 Luck | Dash-heavy; draw/AP tricks; the egg finder |
 | **Mender** | Support | 26 | 0 | 1 | 1 | 2 | 3 | *Lifebond* — healing an ally heals you 1 | Guards + healing Tricks; in Rivalry, a sustain duelist |
 
-*Delver AGI was lowered 2 → 1 after the Rivalry simulations ([doc 08 §6](08_Rivalry_End_Condition_Evaluation.md#6-class-balance-follow-up-delver)).*
+*Delver AGI was lowered 2 → 1 after the Rivalry simulations ([doc 08 §6](08_Rivalry_End_Condition_Evaluation.md#6-class-balance-follow-up-delver)), then HP raised 26 → 30 once Dread waves were in ([doc 10 §3](10_Dread_Waves_and_Balance_Round.md#3-delver-re-tune)). Implementation status of all content: [doc 11](11_Content_Catalog.md).*
 
 Post-launch class candidates: **Tinkerer** (deployable turrets), **Beastcaller** (familiar-focused: two familiar slots).
 

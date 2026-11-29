@@ -84,6 +84,10 @@ namespace Vaultbreakers.Core.Modes
         public bool DreadClock = true;
         public int DreadMax = 16;       // world phases until the vault collapses
         public int DreadWaveEvery = 4;  // escalation step
+        public bool DreadWaves = true;  // every DreadWaveEvery: spawn a wave out of reach + promote one monster to Elite
+        public int WaveBudgetBase = 1;  // wave budget (tier points: Grunt 1, Brute 3) = base + escalation index
+        public int WaveGrowth = 2;      // each wave may raise the live population to (starting monsters + growth × wave index)
+        public int MaxMonsters = 20;    // hard cap on live monsters incl. pursuers (Switch CPU/draw-call budget)
         public TimeLimitRule TimeLimit = TimeLimitRule.Collapse;
         public int PursuerCount = 0;              // pursuers in the first drop; 0 = auto (1 + players / 3)
         public int PursuerReinforceEvery = 3;     // rounds between extra drops while overtime lasts

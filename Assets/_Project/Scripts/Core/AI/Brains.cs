@@ -138,9 +138,9 @@ namespace Vaultbreakers.Core.AI
 
     public enum BotDifficulty : byte
     {
-        Easy,    // wanders 30% of turns, skips skills half the time, random reactions 40%
+        Easy,    // wanders 50% of turns, skips skills 60%, random reactions 60%
         Normal,  // greedy objective play
-        Hard     // + avoids threats while carrying relics, focuses the Marked holder in Grab & Hold
+        Hard     // + avoids rivals/pursuers while carrying relics, focuses the Marked holder, keeps reaction cards
     }
 
     /// <summary>Routes each seat to its own bot so a lobby can mix Easy/Normal/Hard bots (and autopilot seats).</summary>
@@ -196,9 +196,9 @@ namespace Vaultbreakers.Core.AI
         {
             _state = s;
             if (u.ApRemaining <= 0 || u.Deck == null) return new EndTurnCommand(u.Id);
-            if (_difficulty == BotDifficulty.Easy && _rng.Chance(0.3f))
+            if (_difficulty == BotDifficulty.Easy && _rng.Chance(0.5f))
             {
-                GameCommand blunder = RandomMove(s, u);   // Easy: wander 30% of the time
+                GameCommand blunder = RandomMove(s, u);   // Easy: wander 50% of the time
                 if (blunder != null) return blunder;
             }
             VictoryCondition v = s.Rules.Victory;
@@ -215,7 +215,7 @@ namespace Vaultbreakers.Core.AI
                 && (u.Carried.Count < u.Stats.Carry || (PileHasRelic(herePile) && u.Carried.Count > u.CarriedRelics)))
                 return new InteractCommand(u.Id);
 
-            GameCommand skill = _difficulty == BotDifficulty.Easy && _rng.Chance(0.5f) ? null : TrySkill(s, u, mustBank, hasRelic);
+            GameCommand skill = _difficulty == BotDifficulty.Easy && _rng.Chance(0.6f) ? null : TrySkill(s, u, mustBank, hasRelic);
             if (skill != null) return skill;
 
             // Grab & Hold: holding the target means surviving one round — run from rivals, brace with the rest.
@@ -408,12 +408,15 @@ namespace Vaultbreakers.Core.AI
                     int d = _toGoal.DistanceTo(_reach[r]);
                     if (d != DistanceField.Unreached) d += DangerPenalty(s, u, _reach[r]);
                     // Better progress wins; on ties keep the lower card (save big cards for fights).
-                    if (d < bestDist || (d == bestDist && chosen != null && c.Def.Pips < chosen.Def.Pips))
+                    // Hard bots also count a reaction card as 2 pips "more expensive" to move with.
+                    if (d < bestDist || (d == bestDist && chosen != null && MoveCost(c) < MoveCost(chosen)))
                     { chosen = c; dest = _reach[r]; bestDist = d; }
                 }
             }
             return chosen != null && bestDist < currentDist ? new MoveCommand(u.Id, chosen.InstanceId, dest) : null;
         }
+
+        private int MoveCost(Card c) => c.Def.Pips + (_difficulty == BotDifficulty.Hard && c.Def.IsReaction ? 2 : 0);
 
         private GameCommand RandomMove(MatchState s, Unit u)
         {
@@ -488,7 +491,11 @@ namespace Vaultbreakers.Core.AI
             return null;
         }
 
-        /// <summary>Hard bots avoid ending a move next to threats while carrying relics.</summary>
+        /// <summary>
+        /// Hard bots avoid ending a move near rival hunters/pursuers while carrying relics. Deliberately NOT applied to
+        /// regular monsters or to Normal bots: relics sit next to their guardians, and a danger-averse carrier never
+        /// fetches the second relic (measured: pre-overtime decisive rate fell from ~60% to ~12%, docs/10).
+        /// </summary>
         private int DangerPenalty(MatchState s, Unit u, GridPos p)
         {
             if (_difficulty != BotDifficulty.Hard || u.CarriedRelics == 0) return 0;
@@ -506,7 +513,7 @@ namespace Vaultbreakers.Core.AI
 
         public int ChooseResponse(MatchState s, Unit d, PendingAttack attack)
         {
-            if (_difficulty == BotDifficulty.Easy && _rng.Chance(0.4f))
+            if (_difficulty == BotDifficulty.Easy && _rng.Chance(0.6f))
             {
                 IReadOnlyList<Card> h = d.Deck.Hand;
                 int pick = _rng.Range(-1, h.Count);              // -1 = take it

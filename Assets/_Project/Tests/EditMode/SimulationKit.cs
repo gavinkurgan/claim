@@ -19,7 +19,8 @@ namespace Vaultbreakers.Tests
     {
         public static readonly string[] Classes = { "vanguard", "delver" };
         public static int DelverAgility = 1;        // tuned 2 → 1 (docs/08)
-        public static int PickpocketCooldown = 4;   // tuning knob for balance experiments
+        public static int PickpocketCooldown = 4;
+        public static int DelverHp = 30;            // tuned 26 → 30 under Dread waves (docs/10)   // tuning knob for balance experiments
 
         public static HunterSetup Hunter(string classId, bool bot = true)
         {
@@ -33,7 +34,7 @@ namespace Vaultbreakers.Tests
             }
             else
             {
-                h.Stats = new Stats { MaxHp = 26, Attack = 1, Defense = 1, Agility = DelverAgility, ActionPoints = 2, Carry = 5 };
+                h.Stats = new Stats { MaxHp = DelverHp, Attack = 1, Defense = 1, Agility = DelverAgility, ActionPoints = 2, Carry = 5 };
                 h.Deck.AddRange(DelverDeck());
                 h.Skills.Add(PickpocketCooldown == SkillLibrary.PickpocketDef.CooldownRounds ? SkillLibrary.PickpocketDef
                     : new SkillDef(SkillLibrary.Pickpocket, 1, PickpocketCooldown, SkillTarget.AdjacentHostileHunter, 1));
@@ -93,16 +94,16 @@ namespace Vaultbreakers.Tests
 
         /// <summary>Classes rotate with the match index so class and seat effects aren't confounded.</summary>
         public static MatchController BuildBotMatch(RulesetConfig rules, int players, ulong seed, int matchIndex,
-            BotDifficulty[] seatDifficulty = null)
+            BotDifficulty[] seatDifficulty = null, string[] seatClasses = null)
         {
             DungeonResult d = new DungeonGenerator().Generate(seed, DungeonSettings.ForPlayers(players));
             var hunters = new List<HunterSetup>();
-            for (int p = 0; p < players; p++) hunters.Add(Hunter(Classes[(p + matchIndex) % Classes.Length]));
+            for (int p = 0; p < players; p++) hunters.Add(Hunter(seatClasses != null ? seatClasses[p] : Classes[(p + matchIndex) % Classes.Length]));
             MatchState s = MatchFactory.Build(d, rules, hunters, seed, Monster, WorldDeck(), ChestLoot);
             var bots = new SeatAutoPlayer(players, new HunterBot());
             for (int p = 0; p < players; p++)
                 bots.Set(p, new HunterBot(seatDifficulty != null ? seatDifficulty[p] : BotDifficulty.Normal, seed * 31UL + (ulong)p));
-            return new MatchController(s, new EventBus()) { AutoPlayer = bots, MonsterBrain = new MonsterBrain() };
+            return new MatchController(s, new EventBus()) { AutoPlayer = bots, MonsterBrain = new MonsterBrain(), WaveMonsterFactory = Monster };
         }
 
         public static void RunToEnd(MatchController m, int safety = 6000)
@@ -134,6 +135,10 @@ namespace Vaultbreakers.Tests
         public int PursuerKOs;
         public int HunterKOsByPursuers;
         public bool DecidedInOvertime;
+        public int WaveMonsters;
+        public int Elites;
+        public int MaxLiveMonsters;
+        public int HunterKOs;
 
         private readonly MatchState _s;
         private int _leader = -1;
@@ -147,7 +152,8 @@ namespace Vaultbreakers.Tests
                 Winner = e.WinningPlayer; Reason = e.Reason; Rounds = _s.Round;
                 DecidedInOvertime = PursuerReleaseRound > 0 && e.Reason == "relic target reached";
             });
-            m.Bus.Subscribe<PursuersReleased>(e => { if (!e.Reinforcement) PursuerReleaseRound = e.Round; });
+            m.Bus.Subscribe<PursuersReleased>(e => { if (!e.Reinforcement) PursuerReleaseRound = e.Round; TrackLive(); });
+            m.Bus.Subscribe<DreadWave>(e => { WaveMonsters += e.Spawned; if (e.PromotedId >= 0) Elites++; TrackLive(); });
             m.Bus.Subscribe<RelicsCaptured>(e => { RelicsCaptured += e.Count; UpdateLeader(); });
             m.Bus.Subscribe<AttackResolved>(e => _lastAttacker = e.AttackerId);
             m.Bus.Subscribe<LootPickedUp>(e =>
@@ -168,11 +174,19 @@ namespace Vaultbreakers.Tests
             {
                 Unit u = _s.Find(e.UnitId);
                 if (u.IsPursuer) PursuerKOs++;
+                if (u.IsHunter) HunterKOs++;
                 if (u.IsHunter && _lastAttacker >= 0 && _s.Find(_lastAttacker) is Unit k && k.IsPursuer) HunterKOsByPursuers++;
                 if (!u.IsHunter || e.LootDropped == 0) return;
                 if (_s.GroundLoot.TryGetValue(u.Position, out List<LootItem> pile) && pile.Exists(i => i.IsRelic)) RelicCarrierKOs++;
                 UpdateLeader();
             });
+        }
+
+        private void TrackLive()
+        {
+            int live = 0;
+            foreach (Unit u in _s.Units) if (!u.IsHunter && u.IsActive) live++;
+            if (live > MaxLiveMonsters) MaxLiveMonsters = live;
         }
 
         /// <summary>Leader = unique seat with the most relics (held + banked). Counts changes between distinct leaders.</summary>

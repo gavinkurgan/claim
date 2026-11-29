@@ -7,6 +7,7 @@ using Vaultbreakers.Core.Commands;
 using Vaultbreakers.Core.Events;
 using Vaultbreakers.Core.Grid;
 using Vaultbreakers.Core.Modes;
+using Vaultbreakers.Core.ProcGen;
 using Vaultbreakers.Core.Skills;
 
 namespace Vaultbreakers.Core.Match
@@ -51,6 +52,15 @@ namespace Vaultbreakers.Core.Match
             Stats = new Stats { MaxHp = 30, Attack = 4, Defense = 1 }, Move = 6, AttackRange = 1, GuardPips = 2, AttacksPerWorldPhase = 2
         };
 
+        /// <summary>Monsters for Dread waves, by tier (MatchRunner maps tiers to EnemyDefinitions; sims use SimulationKit).</summary>
+        public Func<SpawnTier, MonsterSetup> WaveMonsterFactory { get; set; } = DefaultWaveMonster;
+
+        public static MonsterSetup DefaultWaveMonster(SpawnTier tier) => new MonsterSetup
+        {
+            DefinitionId = "wave_t" + (int)tier, Stats = new Stats { MaxHp = 6 * (int)tier, Attack = (int)tier / 2 },
+            Move = tier == SpawnTier.Brute ? 2 : 3, GuardPips = tier == SpawnTier.Brute ? 2 : 0
+        };
+
         /// <summary>Optional Saga/quest objective hook: return true = team won, false = team lost, null = keep playing.</summary>
         public Func<MatchState, bool?> StoryObjective { get; set; }
 
@@ -70,6 +80,8 @@ namespace Vaultbreakers.Core.Match
         {
             if (State.Phase != MatchPhase.NotStarted) throw new InvalidOperationException("Match already started.");
             State.Round = 1;
+            State.InitialMonsters = 0;
+            foreach (Unit u in State.Units) if (!u.IsHunter) State.InitialMonsters++;
             BeginRound();
         }
 
@@ -184,6 +196,7 @@ namespace Vaultbreakers.Core.Match
             }
 
             u.Cooldowns.Tick();
+            u.RelicTurnsHeld += u.CarriedRelics;
             u.ApRemaining = u.Statuses.Has(StatusType.Stun) ? 0 : u.Stats.ActionPoints + (u.Statuses.Has(StatusType.Haste) ? 1 : 0);
             u.Deck?.DrawUpTo(State.Rules.HandSize);
             return true;
@@ -327,7 +340,16 @@ namespace Vaultbreakers.Core.Match
                 State.Dread++;
                 bool wave = State.Rules.DreadWaveEvery > 0 && State.Dread % State.Rules.DreadWaveEvery == 0;
                 Bus.Publish(new DreadAdvanced { Dread = State.Dread, Max = State.Rules.DreadMax, WaveTriggered = wave });
-                if (State.Rules.TimeLimit == TimeLimitRule.Pursuers && State.Dread >= State.Rules.DreadMax) RunOvertime();
+                if (wave && State.Rules.DreadWaves && State.Dread < State.Rules.DreadMax) SpawnDreadWave();
+                if (State.Rules.TimeLimit == TimeLimitRule.Pursuers)
+                {
+                    if (State.Dread == State.Rules.DreadMax - 1)
+                    {
+                        Unit predicted = RelicLeader();
+                        Bus.Publish(new PursuersIncoming { PredictedTargetId = predicted != null ? predicted.Id : -1, Count = PursuerDropCount() });
+                    }
+                    if (State.Dread >= State.Rules.DreadMax) RunOvertime();
+                }
             }
             if (CheckVictory()) return;
             State.Round++;
@@ -359,8 +381,7 @@ namespace Vaultbreakers.Core.Match
             {
                 State.PursuersReleased = true;
                 State.PursuersReleasedRound = State.Round;
-                int count = r.PursuerCount > 0 ? r.PursuerCount : 1 + State.SeatOrder.Count / 3;
-                count = Math.Min(count, r.PursuerMax);
+                int count = PursuerDropCount();
                 int spawned = 0;
                 for (int i = 0; i < count; i++) if (SpawnPursuer()) spawned++;
                 Bus.Publish(new PursuersReleased { Count = spawned, Round = State.Round });
@@ -369,6 +390,95 @@ namespace Vaultbreakers.Core.Match
             int since = State.Round - State.PursuersReleasedRound;
             if (r.PursuerReinforceEvery > 0 && since > 0 && since % r.PursuerReinforceEvery == 0 && alive < r.PursuerMax && SpawnPursuer())
                 Bus.Publish(new PursuersReleased { Count = 1, Round = State.Round, Reinforcement = true });
+        }
+
+        private int PursuerDropCount()
+        {
+            RulesetConfig r = State.Rules;
+            return Math.Min(r.PursuerCount > 0 ? r.PursuerCount : 1 + State.SeatOrder.Count / 3, r.PursuerMax);
+        }
+
+        // ------------------------------------------------------------------ Dread waves
+
+        /// <summary>
+        /// Escalation: the vault REFILLS and slowly grows rather than piling up monsters. Each wave tops the live
+        /// population up toward (starting monsters + WaveGrowth × wave index), spending a small budget on monsters
+        /// spawned 6–12 path tiles from the nearest hunter (out of reach, close enough to matter); then one monster
+        /// is promoted to Elite. Tuned with OvertimeEvaluation.WavesImpact (docs/10).
+        /// </summary>
+        private void SpawnDreadWave()
+        {
+            RulesetConfig r = State.Rules;
+            State.WavesSpawned++;
+            int alive = 0;
+            foreach (Unit u in State.Units) if (!u.IsHunter && u.IsActive) alive++;
+            int budget = r.WaveBudgetBase + State.WavesSpawned;
+            int populationCap = Math.Min(r.MaxMonsters, Math.Max(0, State.InitialMonsters) + r.WaveGrowth * State.WavesSpawned);
+
+            var sources = new List<GridPos>();
+            foreach (int id in State.SeatOrder) { Unit h = State.Find(id); if (h.IsActive) sources.Add(h.Position); }
+            var candidates = new List<GridPos>();
+            if (sources.Count > 0)
+            {
+                _moveField.Compute(State.Map, sources);
+                for (int i = 0; i < State.Map.CellCount; i++)
+                {
+                    GridPos p = State.Map.FromIndex(i);
+                    int d = _moveField.DistanceTo(p);
+                    if (d < 6 || d > 12 || State.Map.Get(i) != TileType.Floor || State.UnitAt(p) != null || State.GroundLoot.ContainsKey(p)) continue;
+                    candidates.Add(p);
+                }
+            }
+
+            int spawned = 0;
+            while (budget > 0 && candidates.Count > 0 && alive < populationCap)
+            {
+                SpawnTier tier = budget >= 3 && State.Rng.Chance(0.3f) ? SpawnTier.Brute : SpawnTier.Grunt;
+                int pick = State.Rng.Range(0, candidates.Count);
+                GridPos at = candidates[pick];
+                candidates.RemoveAll(c => c == at);
+                AddMonster(WaveMonsterFactory(tier), at);
+                budget -= (int)tier;
+                alive++;
+                spawned++;
+            }
+            State.WaveMonstersSpawned += spawned;
+
+            // Elite promotion: a random regular monster becomes tougher, faster and nastier.
+            var promotable = new List<Unit>();
+            foreach (Unit u in State.Units) if (!u.IsHunter && !u.IsPursuer && !u.IsElite && u.IsActive) promotable.Add(u);
+            int promotedId = -1;
+            if (promotable.Count > 0)
+            {
+                Unit e = promotable[State.Rng.Range(0, promotable.Count)];
+                e.IsElite = true;
+                e.Stats.MaxHp += e.Stats.MaxHp / 2;
+                e.Hp = e.Stats.MaxHp;
+                e.Stats.Attack += 1;
+                e.MonsterMove += 1;
+                promotedId = e.Id;
+            }
+            Bus.Publish(new DreadWave { Index = State.WavesSpawned, Spawned = spawned, PromotedId = promotedId });
+        }
+
+        private Unit AddMonster(MonsterSetup m, GridPos at)
+        {
+            Deck worldDeck = null;
+            int nextId = 0;
+            foreach (Unit u in State.Units)
+            {
+                nextId = Math.Max(nextId, u.Id);
+                if (!u.IsHunter && u.Deck != null) worldDeck = u.Deck;
+            }
+            var unit = new Unit
+            {
+                Id = nextId + 1, DefinitionId = m.DefinitionId, Kind = m.Kind, TeamId = 0,
+                Position = at, SpawnPosition = at, Stats = m.Stats, Hp = m.Stats.MaxHp,
+                MonsterMove = m.Move, AttackRange = m.AttackRange, MonsterGuardPips = m.GuardPips, BrainId = m.BrainId,
+                AttacksPerWorldPhase = m.AttacksPerWorldPhase, Deck = worldDeck
+            };
+            State.Units.Add(unit);
+            return unit;
         }
 
         /// <summary>Drops a pursuer 5–9 path tiles from the relic leader: in striking range next world phase, with one turn to react.</summary>
@@ -395,21 +505,7 @@ namespace Vaultbreakers.Core.Match
             }
             if (!spot.HasValue) return false;
 
-            MonsterSetup m = PursuerFactory();
-            Deck worldDeck = null;
-            int nextId = 0;
-            foreach (Unit u in State.Units)
-            {
-                nextId = Math.Max(nextId, u.Id);
-                if (!u.IsHunter && u.Deck != null) worldDeck = u.Deck;
-            }
-            State.Units.Add(new Unit
-            {
-                Id = nextId + 1, DefinitionId = m.DefinitionId, Kind = m.Kind, TeamId = 0, IsPursuer = true,
-                Position = spot.Value, SpawnPosition = spot.Value, Stats = m.Stats, Hp = m.Stats.MaxHp,
-                MonsterMove = m.Move, AttackRange = m.AttackRange, MonsterGuardPips = m.GuardPips, BrainId = m.BrainId,
-                AttacksPerWorldPhase = m.AttacksPerWorldPhase, Deck = worldDeck
-            });
+            AddMonster(PursuerFactory(), spot.Value).IsPursuer = true;
             State.PursuersSpawned++;
             return true;
         }
@@ -911,7 +1007,9 @@ namespace Vaultbreakers.Core.Match
                 Unit ua = State.Find(State.SeatOrder[a]), ub = State.Find(State.SeatOrder[b]);
                 int byRelics = ua.CarriedRelics.CompareTo(ub.CarriedRelics);
                 if (byRelics != 0) return byRelics;
-                return (State.BankedValue[a] + ua.CarriedValue).CompareTo(State.BankedValue[b] + ub.CarriedValue);
+                int byLoot = (State.BankedValue[a] + ua.CarriedValue).CompareTo(State.BankedValue[b] + ub.CarriedValue);
+                if (byLoot != 0) return byLoot;
+                return ua.RelicTurnsHeld.CompareTo(ub.RelicTurnsHeld); // who controlled relics longest
             }
             int c = State.BankedValue[a].CompareTo(State.BankedValue[b]);
             if (c != 0) return c;

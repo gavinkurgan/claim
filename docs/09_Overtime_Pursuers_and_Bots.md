@@ -1,5 +1,11 @@
 # Overtime Pursuers & Bot Players
 
+> **Updates in [doc 10](10_Dread_Waves_and_Balance_Round.md):**
+> - Pursuers are now named **the Reclaimers**.
+> - Dread waves are implemented.
+> - **The bot-difficulty numbers in §4 below were confounded with class** (every Normal bot was a Delver). The corrected
+>   result is Easy 10% · Normal 27% · Hard 34%.
+
 ## 1. What happened at the time limit before this change
 
 **Only the vault collapse.** At Dread max the match ended and was scored (relics held, then loot). The "wave every 4

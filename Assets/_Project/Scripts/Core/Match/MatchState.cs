@@ -42,7 +42,9 @@ namespace Vaultbreakers.Core.Match
         public bool IsExtracted;
         public int ConsecutiveTimeouts;
         public int HoldWitnessMask;
-        public bool IsPursuer;        // overtime hunter-killer: chases the relic leader, captures relics on KO   // Grab & Hold: seats that have started a turn since this hunter began holding
+        public bool IsPursuer;
+        public bool IsElite;
+        public int RelicTurnsHeld;    // Σ relics carried at each of this hunter's turn starts (final collapse tie-break)        // overtime hunter-killer: chases the relic leader, captures relics on KO   // Grab & Hold: seats that have started a turn since this hunter began holding
         public readonly StatusContainer Statuses = new StatusContainer();
         public readonly List<LootItem> Carried = new List<LootItem>(4);
         public readonly List<SkillDef> Skills = new List<SkillDef>(3);
@@ -98,6 +100,9 @@ namespace Vaultbreakers.Core.Match
         public bool PursuersReleased;
         public int PursuersReleasedRound;
         public int PursuersSpawned;
+        public int WavesSpawned;
+        public int InitialMonsters = -1;
+        public int WaveMonstersSpawned;
 
         /// <summary>The relic target right now: the ruleset's, or 1 during sudden-death overtime.</summary>
         public int RelicTarget => Rules.TimeLimit == TimeLimitRule.Pursuers && PursuersReleased && Rules.OvertimeSuddenDeath
