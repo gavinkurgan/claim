@@ -386,14 +386,23 @@ namespace Vaultbreakers.Core.ProcGen
             }
         }
 
+        /// <summary>
+        /// Guardian tile next to a relic that is NOT a chokepoint: it must have ≥ 3 walkable neighbours, so a parked
+        /// guardian can never seal a 1-wide doorway (found by the Rivalry evaluation: a sealed room froze whole matches).
+        /// </summary>
         private static GridPos FirstFreeNeighbour(GridMap map, GridPos p, HashSet<GridPos> occupied)
         {
+            GridPos best = new GridPos(-1, -1);
+            int bestOpen = 2;
             for (int d = 0; d < 4; d++)
             {
                 GridPos n = p + GridPos.Directions4[d];
-                if (map.IsWalkable(n) && !occupied.Contains(n)) return n;
+                if (!map.IsWalkable(n) || occupied.Contains(n)) continue;
+                int open = 0;
+                for (int k = 0; k < 4; k++) if (map.IsWalkable(n + GridPos.Directions4[k])) open++;
+                if (open > bestOpen) { bestOpen = open; best = n; }
             }
-            return new GridPos(-1, -1);
+            return best;
         }
 
         private int NearestStartDistance(int index)

@@ -5,6 +5,7 @@ using Vaultbreakers.Core.Combat;
 using Vaultbreakers.Core.Modes;
 using Vaultbreakers.Core.ProcGen;
 using Vaultbreakers.Core.Random;
+using Vaultbreakers.Core.Skills;
 
 namespace Vaultbreakers.Core.Match
 {
@@ -17,6 +18,7 @@ namespace Vaultbreakers.Core.Match
         public readonly List<CardDef> Deck = new List<CardDef>();
         public readonly List<CardDef> EquipmentCards = new List<CardDef>(); // added on top of the validated deck
         public readonly List<CardDef> FamiliarCards = new List<CardDef>();
+        public readonly List<SkillDef> Skills = new List<SkillDef>(3);
     }
 
     public sealed class MonsterSetup
@@ -57,6 +59,7 @@ namespace Vaultbreakers.Core.Match
                     Stats = h.Stats, Hp = h.Stats.MaxHp, AttackRange = h.AttackRange,
                     Deck = new Deck(cards, s.Rng.Fork(1000UL + (ulong)i))
                 };
+                u.Skills.AddRange(h.Skills);
                 s.Units.Add(u);
                 s.SeatOrder.Add(u.Id);
             }

@@ -6,6 +6,7 @@ using Vaultbreakers.Core.Combat;
 using Vaultbreakers.Core.Familiars;
 using Vaultbreakers.Core.Loot;
 using Vaultbreakers.Core.Modes;
+using Vaultbreakers.Core.Skills;
 
 namespace Vaultbreakers.Data
 {
@@ -48,17 +49,20 @@ namespace Vaultbreakers.Data
         public CardDef Runtime => _runtime ??= new CardDef(Id, type, pips, rarity, deckCost, classTag, isSignature, effectId);
     }
 
-    public enum SkillTargeting { Self, Ally, Enemy, Tile, Cone, Line }
-
     [CreateAssetMenu(menuName = "Vaultbreakers/Skill", fileName = "Skill_")]
     public sealed class SkillDefinition : DefinitionAsset
     {
         [Range(0, 2)] public int apCost = 1;
         [Range(1, 6)] public int cooldownRounds = 3;
-        public SkillTargeting targeting;
+        public SkillTarget targeting;
         [Range(0, 6)] public int range = 1;
-        public string effectId;
+        [Tooltip("Effect-specific number: damage for Shield Bash, shield for Rally…")] public int magnitude;
         public int unlockLevel = 1;
+        public Sprite icon;
+
+        [NonSerialized] private SkillDef _runtime;
+        /// <summary>The asset Id must match a key in Core.Skills.SkillEffects (validated by the editor tool).</summary>
+        public SkillDef Runtime => _runtime ??= new SkillDef(Id, apCost, cooldownRounds, targeting, range, magnitude);
     }
 
     [CreateAssetMenu(menuName = "Vaultbreakers/Hunter Class", fileName = "Class_")]

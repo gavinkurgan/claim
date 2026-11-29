@@ -34,6 +34,13 @@ namespace Vaultbreakers.Runtime.Board
         private AwaitingInput _lastAwaiting;
 
         public MatchController Match => _match;
+        public BoardView Board => board;
+        public Vaultbreakers.Runtime.Input.LocalPlayerRegistry Players => _flow.Services.Players;
+
+        /// <summary>Raised when the game starts waiting on a different seat/decision (hand & reaction UIs rebuild on this).</summary>
+        public event System.Action<AwaitingInput> DecisionChanged;
+        /// <summary>Raised after every accepted command (hand contents/AP may have changed).</summary>
+        public event System.Action StateChanged;
 
         private void Awake()
         {
@@ -55,6 +62,7 @@ namespace Vaultbreakers.Runtime.Board
                 ClassDefinition cls = db.Get<ClassDefinition>(req.SeatHunterIds[i]) ?? db.classes[0];
                 var h = new HunterSetup { DefinitionId = cls.Id, Stats = cls.baseStats, AttackRange = cls.attackRange, IsBot = req.SeatIsBot[i] };
                 foreach (CardDefinition c in cls.starterDeck) h.Deck.Add(c.Runtime);
+                foreach (SkillDefinition sk in cls.skills) if (sk && sk.unlockLevel <= 10) h.Skills.Add(sk.Runtime); // Level Sync = 10
                 hunters.Add(h);
             }
 
@@ -92,6 +100,7 @@ namespace Vaultbreakers.Runtime.Board
             {
                 _lastAwaiting = a;
                 _botDelay = botThinkDelay;
+                DecisionChanged?.Invoke(a);
                 if (a.IsBot) _timer.Stop(); else _timer.Begin(a.PlayerIndex, a.Kind);
             }
 
@@ -109,6 +118,7 @@ namespace Vaultbreakers.Runtime.Board
         {
             CommandResult r = _match.Submit(command);
             error = r.Error;
+            if (r.Ok) StateChanged?.Invoke();
             // The clock is per decision-owner, not per command: acting does NOT refill your time.
             return r.Ok;
         }

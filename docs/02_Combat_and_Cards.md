@@ -245,8 +245,14 @@ dotnet test Tests.DotNet --filter "FullyQualifiedName~BalanceSimulation" --logge
 | 99% of games ended by vault collapse | 44×44 maps: relics 45–60 tiles away vs ~7 tiles/turn of card movement | `DungeonSettings.ForPlayers`: 28/32/36 maps; Relic Race to 2 of 3; Dread 20 |
 | Seat 0 still won least in 4–6p | Starts assigned farthest-room-first | Shuffle seat→start mapping |
 
-Current state: even seat distribution; ~18 rounds average. Open item: the sim has no chest loot yet, so many bot games
-end in draws (nobody banked) — add chest loot to the sim next and target < 10% draws.
+Second round (skills, chest loot, class kits, Rivalry variants): see
+[08_Rivalry_End_Condition_Evaluation.md](08_Rivalry_End_Condition_Evaluation.md). Draws are now 2–4%; seat spread
+≤ 10%; Relic Race (Grab & Hold) averages ~15 rounds. Three real rule bugs were found and fixed:
+- guardians sealing doorways;
+- full bags blocking relics;
+- seat rotation skipping rivals' response turns.
+
+Delver Agility was lowered from 2 to 1.
 
 ### 5.3 Balance process (solo-friendly)
 1. Spreadsheet first (damage per card vs HP, expected hits-to-KO) → 2. paper prototype → 3. harness → 4. human
@@ -277,7 +283,11 @@ playtest → 5. telemetry (Early Access: anonymous, opt-in match summaries).
    (or face-down with peek in Rivalry). Card selection → highlight `GetReachable()` tiles (move) or targets (strike).
 7. Add `ReactionPanel` shown on `AttackDeclared.AwaitingResponse`, routed to the defender's controller.
 
-### 6.3 Code example — skills, cooldowns & the effect registry (next to implement)
+### 6.3 Skills, cooldowns & the effect registry (implemented: `Core/Skills/Skills.cs`)
+Implemented for the MVP classes: Shield Bash, Rally (Vanguard), Pickpocket, Smoke Bomb (Delver), via
+`UseSkillCommand` → `MatchController.HandleSkill` (AP, cooldown, turn validation) → `SkillEffects` registry.
+`SkillDefinition` assets build the runtime `SkillDef`; the editor validator flags skills without a registered effect.
+Original sketch:
 ```csharp
 // Core/Skills/CooldownTracker.cs — per unit, ticks at the owner's turn start
 public sealed class CooldownTracker

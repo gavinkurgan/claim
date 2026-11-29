@@ -93,8 +93,10 @@ Six launch classes, each a distinct relationship with **movement, loot, and reac
 | **Duelist** | Melee skirmisher | 26 | 2 | 1 | 2 | 1 | 3 | *Riposte* — winning a Counter draws a card | Counter-heavy; punishes attackers |
 | **Ranger** | Ranged control | 24 | 1 | 0 | 2 | 3 | 3 | *Steady Aim* — Strike +1 if you haven't moved this turn | Strikes + trap Tricks; −1 pip when attacking adjacent |
 | **Arcanist** | Area / elements | 22 | 2 | 0 | 1 | 2 | 2 | *Conduit* — elemental terrain interactions are amplified | Tricks that combo with water/lava/rubble |
-| **Delver** | Treasure specialist | 26 | 1 | 1 | 2 | 1 | 5 | *Treasure Sense* — hidden caches within 4 tiles are visible; +1 Luck | Dash-heavy; draw/AP tricks; the egg finder |
+| **Delver** | Treasure specialist | 26 | 1 | 1 | 1 | 1 | 5 | *Treasure Sense* — hidden caches within 4 tiles are visible; +1 Luck | Dash-heavy; draw/AP tricks; the egg finder |
 | **Mender** | Support | 26 | 0 | 1 | 1 | 2 | 3 | *Lifebond* — healing an ally heals you 1 | Guards + healing Tricks; in Rivalry, a sustain duelist |
+
+*Delver AGI was lowered 2 → 1 after the Rivalry simulations ([doc 08 §6](08_Rivalry_End_Condition_Evaluation.md#6-class-balance-follow-up-delver)).*
 
 Post-launch class candidates: **Tinkerer** (deployable turrets), **Beastcaller** (familiar-focused: two familiar slots).
 
@@ -199,6 +201,7 @@ fragile, it takes a bag slot, and the Delver next to you has *Pickpocket*.
 | Rivalry: stolen from another hunter | — | Eggs drop on KO like any loot |
 
 ### Carrying (risk/reward)
+- **Relics always fit:** picking up a relic with a full bag swaps out your least valuable non-relic item onto the floor.
 - An egg occupies **1 bag slot**, worth 0 points in Rivalry scoring (it's for *you*, not the scoreboard) — so carrying it
   out is a real trade-off against relic space.
 - Takes damage? No — eggs never break (frustration). But they **spill on KO** like other loot.

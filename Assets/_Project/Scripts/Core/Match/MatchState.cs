@@ -5,6 +5,7 @@ using Vaultbreakers.Core.Combat;
 using Vaultbreakers.Core.Grid;
 using Vaultbreakers.Core.Modes;
 using Vaultbreakers.Core.Random;
+using Vaultbreakers.Core.Skills;
 
 namespace Vaultbreakers.Core.Match
 {
@@ -39,13 +40,23 @@ namespace Vaultbreakers.Core.Match
         public bool IsDown;
         public bool IsExtracted;
         public int ConsecutiveTimeouts;
+        public int HoldWitnessMask;   // Grab & Hold: seats that have started a turn since this hunter began holding
         public readonly StatusContainer Statuses = new StatusContainer();
         public readonly List<LootItem> Carried = new List<LootItem>(4);
+        public readonly List<SkillDef> Skills = new List<SkillDef>(3);
+        public readonly CooldownTracker Cooldowns = new CooldownTracker();
         public Deck Deck; // hunters: personal deck; monsters: shared world deck reference
 
         public bool IsActive => !IsDown && !IsExtracted && Hp > 0;
         public bool IsHunter => Kind == UnitKind.Hunter;
         public int CarriedValue { get { int v = 0; for (int i = 0; i < Carried.Count; i++) v += Carried[i].Value; return v; } }
+        public int CarriedRelics { get { int n = 0; for (int i = 0; i < Carried.Count; i++) if (Carried[i].IsRelic) n++; return n; } }
+
+        public SkillDef FindSkill(string id)
+        {
+            for (int i = 0; i < Skills.Count; i++) if (Skills[i].Id == id) return Skills[i];
+            return null;
+        }
     }
 
     public sealed class PendingAttack

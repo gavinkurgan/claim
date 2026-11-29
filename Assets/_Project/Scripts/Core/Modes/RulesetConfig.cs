@@ -12,7 +12,10 @@ namespace Vaultbreakers.Core.Modes
 
     public enum VictoryCondition : byte
     {
-        RelicRace,          // first to bank N relics at an exit
+        RelicEscape,        // "Grab & Escape": first to BANK N relics at an exit (evaluated, not the default)
+        RelicGrab,          // "Grab": first to HOLD N relics at once wins instantly (no extraction)
+        RelicHeist,         // "Heist": hold N relics, then reach the exit with all of them (no banking one at a time)
+        RelicHold,          // "Grab & Hold": still hold N relics at the start of your next turn (rivals get one turn to respond)
         HighestBankedValue, // most loot value banked when the Dread clock ends the run
         ClearAndEscape,     // team banks every relic and every living hunter extracts
         StoryObjective      // chapter-specific objective (boss, escort, survive...)
@@ -61,11 +64,12 @@ namespace Vaultbreakers.Core.Modes
     {
         public string Id = "custom";
         public ModeFamily Family = ModeFamily.Rivalry;
-        public VictoryCondition Victory = VictoryCondition.RelicRace;
+        public VictoryCondition Victory = VictoryCondition.RelicEscape;
         public int RelicTarget = 3;
         public bool PvpAttacks = true;
         public bool FriendlyFire = false;
         public bool AllowSteal = true;
+        public bool StealRelics = true;   // can Pickpocket lift relics (vs only treasure)? Tuned via RivalryEvaluation
         public LootOwnership Loot = LootOwnership.Individual;
         public KnockoutRule Knockout = KnockoutRule.DropLootAndRespawn;
         public DeckFormat Decks = DeckFormat.Standard;
@@ -80,10 +84,41 @@ namespace Vaultbreakers.Core.Modes
 
         public bool IsCompetitive => Family == ModeFamily.Rivalry;
 
-        public static RulesetConfig RelicRace() => new RulesetConfig
+        /// <summary>
+        /// Default Rivalry preset "Relic Race" = Grab & Hold: hold 2 of the 3 relics at the start of your turn to win.
+        /// Chosen over Grab & Escape after the RivalryEvaluation simulations (docs/08).
+        /// </summary>
+        public static RulesetConfig RelicRace() => RelicHold();
+
+        /// <summary>Evaluated (rejected as default): first to BANK 2 relics at the exit. Kept as a lobby option.</summary>
+        public static RulesetConfig GrabAndEscape() => new RulesetConfig
         {
-            Id = "rivalry.relic_race", Family = ModeFamily.Rivalry, Victory = VictoryCondition.RelicRace,
-            RelicTarget = 2, DreadMax = 20, // 3 relics on the map, first to 2: a majority forces contact PvpAttacks = true, AllowSteal = true, Loot = LootOwnership.Individual,
+            Id = "rivalry.grab_and_escape", Family = ModeFamily.Rivalry, Victory = VictoryCondition.RelicEscape,
+            RelicTarget = 2, DreadMax = 20, PvpAttacks = true, AllowSteal = true, Loot = LootOwnership.Individual,
+            Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true
+        };
+
+        /// <summary>Evaluated alternative to Relic Race: first to hold N relics wins on the spot. See docs/08.</summary>
+        public static RulesetConfig RelicGrab() => new RulesetConfig
+        {
+            Id = "rivalry.relic_grab", Family = ModeFamily.Rivalry, Victory = VictoryCondition.RelicGrab,
+            RelicTarget = 2, DreadMax = 20, PvpAttacks = true, AllowSteal = true, Loot = LootOwnership.Individual,
+            Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true
+        };
+
+        /// <summary>Evaluated hybrid: grab N relics, then extract them in one run while Marked. See docs/08.</summary>
+        public static RulesetConfig RelicHeist() => new RulesetConfig
+        {
+            Id = "rivalry.heist", Family = ModeFamily.Rivalry, Victory = VictoryCondition.RelicHeist,
+            RelicTarget = 2, DreadMax = 20, PvpAttacks = true, AllowSteal = true, Loot = LootOwnership.Individual,
+            Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true
+        };
+
+        /// <summary>Grab & Hold: hold N relics through one full round of rival turns (Marked while holding). See docs/08.</summary>
+        public static RulesetConfig RelicHold() => new RulesetConfig
+        {
+            Id = "rivalry.relic_race", Family = ModeFamily.Rivalry, Victory = VictoryCondition.RelicHold,
+            RelicTarget = 2, DreadMax = 20, PvpAttacks = true, AllowSteal = true, Loot = LootOwnership.Individual,
             Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true
         };
 

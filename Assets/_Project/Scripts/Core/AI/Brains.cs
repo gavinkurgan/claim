@@ -5,6 +5,8 @@ using Vaultbreakers.Core.Combat;
 using Vaultbreakers.Core.Commands;
 using Vaultbreakers.Core.Grid;
 using Vaultbreakers.Core.Match;
+using Vaultbreakers.Core.Modes;
+using Vaultbreakers.Core.Skills;
 
 namespace Vaultbreakers.Core.AI
 {
@@ -123,12 +125,15 @@ namespace Vaultbreakers.Core.AI
     }
 
     /// <summary>
-    /// Greedy hunter bot. Not clever, but sensible and FAST (no look-ahead): good enough for filling seats,
-    /// AutoPlay timeouts and autopilot. Difficulty can later add noise or a 1-ply search.
-    /// Priorities: bank → pick up → hit something adjacent → move toward goal with the cheapest sufficient card → end.
+    /// Greedy hunter bot (no look-ahead: fast enough for Switch, good enough for seats, timeouts and autopilot).
+    /// Mode-aware: in "Grab & Escape" a relic carrier runs for the exit; in "Grab" it keeps hunting relics or flees.
+    /// Priorities: bank → pick up → skills → strike → move toward goals (cheapest card that makes the best progress) → end.
     /// </summary>
     public sealed class HunterBot : IAutoPlayer
     {
+        public int OpportunisticLootRadius = 6;
+        public int FleeTriggerDistance = 6;
+
         private readonly DistanceField _toGoal = new DistanceField();
         private readonly DistanceField _fromSelf = new DistanceField();
         private readonly List<GridPos> _goals = new List<GridPos>(16);
@@ -142,62 +147,269 @@ namespace Vaultbreakers.Core.AI
         {
             _state = s;
             if (u.ApRemaining <= 0 || u.Deck == null) return new EndTurnCommand(u.Id);
+            VictoryCondition v = s.Rules.Victory;
+            bool heist = v == VictoryCondition.RelicHeist;
+            bool mustBank = v == VictoryCondition.RelicEscape || v == VictoryCondition.RelicHeist
+                            || v == VictoryCondition.HighestBankedValue || v == VictoryCondition.ClearAndEscape; // exit matters
+            bool hasRelic = u.CarriedRelics > 0;
+            bool canWinNow = heist && u.CarriedRelics >= s.Rules.RelicTarget;
 
             TileType here = s.Map.Get(u.Position);
-            if (here == TileType.Exit && u.Carried.Count > 0) return new InteractCommand(u.Id);
-            if (s.GroundLoot.ContainsKey(u.Position) && u.Carried.Count < u.Stats.Carry) return new InteractCommand(u.Id);
+            if (here == TileType.Exit && (canWinNow || (mustBank && u.Carried.Count > (heist ? u.CarriedRelics : 0))))
+                return new InteractCommand(u.Id);
+            if (s.GroundLoot.TryGetValue(u.Position, out List<LootItem> herePile)
+                && (u.Carried.Count < u.Stats.Carry || (PileHasRelic(herePile) && u.Carried.Count > u.CarriedRelics)))
+                return new InteractCommand(u.Id);
 
-            // Attack the weakest adjacent hostile with the best Strike, keeping at least one reaction card.
-            Card bestStrike = null;
-            IReadOnlyList<Card> hand = u.Deck.Hand;
-            for (int i = 0; i < hand.Count; i++)
-                if (hand[i].Def.Type == CardType.Strike && (bestStrike == null || hand[i].Def.Pips > bestStrike.Def.Pips)) bestStrike = hand[i];
-            // A relic carrier runs for the exit instead of brawling; hunters are only worth hitting if they carry loot.
-            if (bestStrike != null && !HasRelic(u))
+            GameCommand skill = TrySkill(s, u, mustBank, hasRelic);
+            if (skill != null) return skill;
+
+            // Grab & Hold: holding the target means surviving one round — run from rivals, brace with the rest.
+            if (v == VictoryCondition.RelicHold && u.CarriedRelics >= s.Rules.RelicTarget)
+                return BestFleeMove(s, u) ?? (GameCommand)new EndTurnCommand(u.Id);
+
+            // 1) Hit a relic carrier in reach — the only fight always worth taking.
+            GameCommand strike = TryStrike(s, u, hasRelic, relicCarriersOnly: true);
+            if (strike != null) return strike;
+
+            // 2) Make progress toward the objective (fighting guardians/brawling over trinkets wastes the Dread clock).
+            if (!u.Statuses.Has(StatusType.Root))
             {
-                Unit target = null;
-                for (int i = 0; i < s.Units.Count; i++)
-                {
-                    Unit o = s.Units[i];
-                    if (!o.IsActive || !s.AreHostile(u, o) || o.Position.Manhattan(u.Position) > u.AttackRange) continue;
-                    if (o.IsHunter && o.Carried.Count == 0) continue;
-                    if (target == null || o.Hp < target.Hp) target = o;
-                }
-                if (target != null) return new AttackCommand(u.Id, bestStrike.InstanceId, target.Id);
+                bool hasGoals = BuildGoals(s, u, mustBank, hasRelic);
+                GameCommand move = hasGoals ? BestGoalMove(s, u)
+                    : hasRelic && NearestHostileHunterDistance(s, u, u.Position) <= FleeTriggerDistance ? BestFleeMove(s, u) : null;
+                if (move != null) return move;
             }
 
-            // Move toward goals: exit if carrying relics or full, else loot piles.
-            _goals.Clear();
-            bool headHome = u.Carried.Count >= u.Stats.Carry || HasRelic(u);
-            for (int i = 0; i < s.Map.CellCount && headHome; i++)
-                if (s.Map.Get(i) == TileType.Exit) _goals.Add(s.Map.FromIndex(i));
-            if (!headHome) foreach (GridPos p in s.GroundLoot.Keys) _goals.Add(p);
-            if (_goals.Count == 0 || u.Statuses.Has(StatusType.Root)) return new EndTurnCommand(u.Id);
+            // 3) Blocked (monster in the corridor, rival in the way) or nothing to do: fight what's adjacent.
+            SkillDef bash = Ready(u, SkillLibrary.ShieldBash);
+            // When blocked even a relic carrier fights monsters in its way (it still ignores empty-handed hunters).
+            Unit blocker = BestStrikeTarget(s, u, 1, false, relicCarriersOnly: false);
+            if (bash != null && blocker != null) return new UseSkillCommand(u.Id, bash.Id, blocker.Id);
+            return TryStrike(s, u, false, relicCarriersOnly: false) ?? new EndTurnCommand(u.Id);
+        }
 
+        // ------------------------------------------------------------------ skills
+
+        private GameCommand TrySkill(MatchState s, Unit u, bool mustBank, bool hasRelic)
+        {
+            SkillDef pick = Ready(u, SkillLibrary.Pickpocket);
+            if (pick != null && s.Rules.AllowSteal && u.Carried.Count < u.Stats.Carry)
+            {
+                Unit victim = null;
+                foreach (Unit o in s.Units)
+                {
+                    if (!o.IsActive || !o.IsHunter || o.Position.Manhattan(u.Position) != 1 || !s.AreHostile(u, o)) continue;
+                    if (s.Rules.StealRelics ? o.Carried.Count == 0 : o.Carried.Count == o.CarriedRelics) continue;
+                    if (victim == null || o.CarriedRelics > victim.CarriedRelics) victim = o;
+                }
+                if (victim != null) return new UseSkillCommand(u.Id, pick.Id, victim.Id);
+            }
+
+            SkillDef smoke = Ready(u, SkillLibrary.SmokeBomb);
+            if (smoke != null && hasRelic && NearestHostileHunterDistance(s, u, u.Position) <= 1)
+            {
+                GridPos? dest;
+                if (WantsExit(s, u)) { BuildExitGoals(s); _toGoal.Compute(s.Map, _goals); dest = BestTileWithin(s, u, smoke.Range, flee: false); }
+                else dest = BestTileWithin(s, u, smoke.Range, flee: true);
+                if (dest.HasValue) return new UseSkillCommand(u.Id, smoke.Id, -1, dest.Value);
+            }
+
+            SkillDef bash = Ready(u, SkillLibrary.ShieldBash);
+            if (bash != null)
+            {
+                Unit t = BestStrikeTarget(s, u, 1, hasRelic, relicCarriersOnly: true);
+                if (t != null) return new UseSkillCommand(u.Id, bash.Id, t.Id);
+            }
+
+            SkillDef rally = Ready(u, SkillLibrary.Rally);
+            if (rally != null && u.ApRemaining == 1 && !u.Statuses.Has(StatusType.Shield) && NearestHostileDistance(s, u) <= 2)
+                return new UseSkillCommand(u.Id, rally.Id);
+            return null;
+        }
+
+        private static bool PileHasRelic(List<LootItem> pile)
+        {
+            for (int i = 0; i < pile.Count; i++) if (pile[i].IsRelic) return true;
+            return false;
+        }
+
+        private static SkillDef Ready(Unit u, string id)
+        {
+            SkillDef d = u.FindSkill(id);
+            return d != null && u.Cooldowns.IsReady(id) && u.ApRemaining >= d.ApCost ? d : null;
+        }
+
+        // ------------------------------------------------------------------ strikes
+
+        private GameCommand TryStrike(MatchState s, Unit u, bool hasRelic, bool relicCarriersOnly)
+        {
+            Card best = null;
+            IReadOnlyList<Card> hand = u.Deck.Hand;
+            for (int i = 0; i < hand.Count; i++)
+                if (hand[i].Def.Type == CardType.Strike && (best == null || hand[i].Def.Pips > best.Def.Pips)) best = hand[i];
+            if (best == null) return null;
+            Unit target = BestStrikeTarget(s, u, u.AttackRange, hasRelic, relicCarriersOnly);
+            return target != null ? new AttackCommand(u.Id, best.InstanceId, target.Id) : null;
+        }
+
+        /// <summary>Relic carriers first, then wounded. A relic carrier only fights other relic carriers. Empty-handed hunters are ignored.</summary>
+        private static Unit BestStrikeTarget(MatchState s, Unit u, int range, bool hasRelic, bool relicCarriersOnly)
+        {
+            Unit target = null;
+            foreach (Unit o in s.Units)
+            {
+                if (!o.IsActive || !s.AreHostile(u, o) || o.Position.Manhattan(u.Position) > range) continue;
+                if (o.IsHunter && o.Carried.Count == 0) continue;
+                if ((hasRelic || relicCarriersOnly) && o.CarriedRelics == 0) continue;
+                if (target == null || o.CarriedRelics > target.CarriedRelics || (o.CarriedRelics == target.CarriedRelics && o.Hp < target.Hp))
+                    target = o;
+            }
+            return target;
+        }
+
+        // ------------------------------------------------------------------ movement
+
+        /// <summary>Fills _goals. Returns false when there is nothing to seek (caller may flee).</summary>
+        private bool BuildGoals(MatchState s, Unit u, bool mustBank, bool hasRelic)
+        {
+            _goals.Clear();
+            bool bagFull = u.Carried.Count >= u.Stats.Carry;
+            bool heist = s.Rules.Victory == VictoryCondition.RelicHeist;
+            if (WantsExit(s, u) || (mustBank && !heist && bagFull && !hasRelic)) { BuildExitGoals(s); return _goals.Count > 0; }
+
+            foreach (KeyValuePair<GridPos, List<LootItem>> pile in s.GroundLoot)
+            {
+                bool relicPile = PileHasRelic(pile.Value);
+                if (relicPile && u.Carried.Count > u.CarriedRelics) { _goals.Add(pile.Key); continue; } // can always swap in a relic
+                if (bagFull) continue;
+                if (relicPile || pile.Key.Manhattan(u.Position) <= OpportunisticLootRadius) _goals.Add(pile.Key);
+            }
+            if (s.Rules.PvpAttacks)
+                foreach (Unit o in s.Units)
+                    if (o != u && o.IsActive && o.IsHunter && o.CarriedRelics > 0 && s.AreHostile(u, o)) _goals.Add(o.Position);
+
+            if (_goals.Count == 0 && mustBank && u.Carried.Count > (heist ? u.CarriedRelics : 0)) BuildExitGoals(s); // nothing left to fight over: cash in
+            return _goals.Count > 0;
+        }
+
+        /// <summary>
+        /// Should a relic carrier head for the exit now?
+        ///  Grab: never.  Heist: only once holding the target.
+        ///  Grab & Escape: when carried + banked reaches the target, or when the exit is closer than the next relic
+        ///  (otherwise grab the nearby second relic first: one trip home instead of two).
+        /// </summary>
+        private bool WantsExit(MatchState s, Unit u)
+        {
+            int carried = u.CarriedRelics;
+            if (carried == 0) return false;
+            switch (s.Rules.Victory)
+            {
+                case VictoryCondition.RelicGrab:
+                case VictoryCondition.RelicHold: return false;
+                case VictoryCondition.RelicHeist: return carried >= s.Rules.RelicTarget;
+                case VictoryCondition.RelicEscape:
+                {
+                    if (carried + s.BankedRelics[Math.Max(0, u.PlayerIndex)] >= s.Rules.RelicTarget) return true;
+                    if (u.Carried.Count > u.CarriedRelics && u.Carried.Count >= u.Stats.Carry) return true;
+                    BuildExitGoals(s);
+                    _toGoal.Compute(s.Map, _goals);
+                    int toExit = _toGoal.DistanceTo(u.Position);
+                    _goals.Clear();
+                    foreach (KeyValuePair<GridPos, List<LootItem>> pile in s.GroundLoot) if (PileHasRelic(pile.Value)) _goals.Add(pile.Key);
+                    if (_goals.Count == 0) return true;
+                    _toGoal.Compute(s.Map, _goals);
+                    return _toGoal.DistanceTo(u.Position) >= toExit;
+                }
+                default: return true;
+            }
+        }
+
+        private void BuildExitGoals(MatchState s)
+        {
+            _goals.Clear();
+            for (int i = 0; i < s.Map.CellCount; i++)
+                if (s.Map.Get(i) == TileType.Exit) _goals.Add(s.Map.FromIndex(i));
+        }
+
+        private GameCommand BestGoalMove(MatchState s, Unit u)
+        {
             _toGoal.Compute(s.Map, _goals);
             int currentDist = _toGoal.DistanceTo(u.Position);
             Card chosen = null;
-            GridPos chosenDest = u.Position;
-            int chosenDist = currentDist;
-
+            GridPos dest = u.Position;
+            int bestDist = currentDist;
+            IReadOnlyList<Card> hand = u.Deck.Hand;
             for (int i = 0; i < hand.Count; i++)
             {
                 Card c = hand[i];
-                int allowance = u.Statuses.Has(StatusType.Slow) ? Math.Max(1, c.Def.Pips - 2) : c.Def.Pips;
-                _fromSelf.Compute(s.Map, u.Position, allowance, _blocked);
-                _fromSelf.CollectReachable(_reach);
+                CollectReach(s, u, c);
                 for (int r = 0; r < _reach.Count; r++)
                 {
                     int d = _toGoal.DistanceTo(_reach[r]);
-                    // Better progress wins; on ties prefer the lower-value card (save big cards for fights).
-                    if (d < chosenDist || (d == chosenDist && chosen != null && c.Def.Pips < chosen.Def.Pips && d < currentDist))
-                    {
-                        chosen = c; chosenDest = _reach[r]; chosenDist = d;
-                    }
+                    // Better progress wins; on ties keep the lower card (save big cards for fights).
+                    if (d < bestDist || (d == bestDist && chosen != null && c.Def.Pips < chosen.Def.Pips))
+                    { chosen = c; dest = _reach[r]; bestDist = d; }
                 }
             }
-            if (chosen != null && chosenDist < currentDist) return new MoveCommand(u.Id, chosen.InstanceId, chosenDest);
-            return new EndTurnCommand(u.Id);
+            return chosen != null && bestDist < currentDist ? new MoveCommand(u.Id, chosen.InstanceId, dest) : null;
+        }
+
+        private GameCommand BestFleeMove(MatchState s, Unit u)
+        {
+            int current = NearestHostileHunterDistance(s, u, u.Position);
+            Card chosen = null;
+            GridPos dest = u.Position;
+            int best = current;
+            IReadOnlyList<Card> hand = u.Deck.Hand;
+            for (int i = 0; i < hand.Count; i++)
+            {
+                Card c = hand[i];
+                CollectReach(s, u, c);
+                for (int r = 0; r < _reach.Count; r++)
+                {
+                    int d = NearestHostileHunterDistance(s, u, _reach[r]);
+                    if (d > best || (d == best && chosen != null && c.Def.Pips < chosen.Def.Pips)) { chosen = c; dest = _reach[r]; best = d; }
+                }
+            }
+            return chosen != null && best > current ? new MoveCommand(u.Id, chosen.InstanceId, dest) : null;
+        }
+
+        private GridPos? BestTileWithin(MatchState s, Unit u, int allowance, bool flee)
+        {
+            _fromSelf.Compute(s.Map, u.Position, allowance, _blocked);
+            _fromSelf.CollectReachable(_reach);
+            GridPos? best = null;
+            int bestScore = int.MinValue;
+            foreach (GridPos p in _reach)
+            {
+                int score = flee ? NearestHostileHunterDistance(s, u, p) : -_toGoal.DistanceTo(p);
+                if (score > bestScore) { bestScore = score; best = p; }
+            }
+            return best;
+        }
+
+        private void CollectReach(MatchState s, Unit u, Card c)
+        {
+            int allowance = u.Statuses.Has(StatusType.Slow) ? Math.Max(1, c.Def.Pips - 2) : c.Def.Pips;
+            _fromSelf.Compute(s.Map, u.Position, allowance, _blocked);
+            _fromSelf.CollectReachable(_reach);
+        }
+
+        private static int NearestHostileHunterDistance(MatchState s, Unit u, GridPos from)
+        {
+            int best = int.MaxValue;
+            foreach (Unit o in s.Units)
+                if (o != u && o.IsActive && o.IsHunter && s.AreHostile(u, o)) best = Math.Min(best, o.Position.Manhattan(from));
+            return best;
+        }
+
+        private static int NearestHostileDistance(MatchState s, Unit u)
+        {
+            int best = int.MaxValue;
+            foreach (Unit o in s.Units)
+                if (o != u && o.IsActive && s.AreHostile(u, o)) best = Math.Min(best, o.Position.Manhattan(u.Position));
+            return best;
         }
 
         public int ChooseResponse(MatchState s, Unit d, PendingAttack attack)
@@ -246,12 +458,6 @@ namespace Vaultbreakers.Core.AI
             for (int i = 0; i < hand.Count; i++)
                 if (hand[i].Def.Type == CardType.Guard && (best == null || hand[i].Def.Pips > best.Def.Pips)) best = hand[i];
             return best?.InstanceId ?? -1;
-        }
-
-        private static bool HasRelic(Unit u)
-        {
-            for (int i = 0; i < u.Carried.Count; i++) if (u.Carried[i].IsRelic) return true;
-            return false;
         }
 
         private bool IsBlocked(int index) => _state.UnitAt(_state.Map.FromIndex(index)) != null;

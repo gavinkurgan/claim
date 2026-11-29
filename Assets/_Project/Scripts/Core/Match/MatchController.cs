@@ -7,6 +7,7 @@ using Vaultbreakers.Core.Commands;
 using Vaultbreakers.Core.Events;
 using Vaultbreakers.Core.Grid;
 using Vaultbreakers.Core.Modes;
+using Vaultbreakers.Core.Skills;
 
 namespace Vaultbreakers.Core.Match
 {
@@ -135,7 +136,10 @@ namespace Vaultbreakers.Core.Match
             while (State.TurnIndexInRound < State.SeatOrder.Count)
             {
                 Unit u = CurrentHunter;
-                if (PrepareHunterTurn(u))
+                WitnessHolds(u);
+                bool ready = PrepareHunterTurn(u);
+                if (State.Phase == MatchPhase.Ended) return;
+                if (ready)
                 {
                     State.Phase = MatchPhase.HunterTurn;
                     Bus.Publish(new TurnStarted { UnitId = u.Id, PlayerIndex = u.PlayerIndex, Round = State.Round });
@@ -161,9 +165,32 @@ namespace Vaultbreakers.Core.Match
             if (tick.Healing > 0) u.Hp = Math.Min(u.Stats.MaxHp, u.Hp + tick.Healing);
             if (tick.Damage > 0 && ApplyDamage(u, tick.Damage, -1)) return false;
 
+            // Grab & Hold: every rival has had a turn since you started holding, and you still hold → win before acting.
+            // (Seat rotation can put you first right after going last, so "next turn" alone would skip rivals.)
+            if (State.Rules.Victory == VictoryCondition.RelicHold && u.CarriedRelics >= State.Rules.RelicTarget
+                && (u.HoldWitnessMask | (1 << u.PlayerIndex)) == AllSeatsMask)
+            {
+                End(u.PlayerIndex, false, "relic target reached");
+                return false;
+            }
+
+            u.Cooldowns.Tick();
             u.ApRemaining = u.Statuses.Has(StatusType.Stun) ? 0 : u.Stats.ActionPoints + (u.Statuses.Has(StatusType.Haste) ? 1 : 0);
             u.Deck?.DrawUpTo(State.Rules.HandSize);
             return true;
+        }
+
+        private int AllSeatsMask => (1 << State.SeatOrder.Count) - 1;
+
+        /// <summary>Records that <paramref name="seat"/>'s turn came up (even if skipped) for every current holder.</summary>
+        private void WitnessHolds(Unit seat)
+        {
+            if (State.Rules.Victory != VictoryCondition.RelicHold) return;
+            foreach (int id in State.SeatOrder)
+            {
+                Unit h = State.Find(id);
+                if (h != seat && h.CarriedRelics >= State.Rules.RelicTarget) h.HoldWitnessMask |= 1 << seat.PlayerIndex;
+            }
         }
 
         private void Respawn(Unit u)
@@ -476,8 +503,17 @@ namespace Vaultbreakers.Core.Match
             CommandResult v = ValidateActor(c, out Unit u, 1);
             if (!v.Ok) return v;
 
-            // 1) Bank at exit
-            if (State.Map.Get(u.Position) == TileType.Exit && u.Carried.Count > 0)
+            // 1) Heist extraction / bank at exit
+            if (State.Rules.Victory == VictoryCondition.RelicHeist && State.Map.Get(u.Position) == TileType.Exit
+                && u.CarriedRelics >= State.Rules.RelicTarget)
+            {
+                u.ApRemaining--;
+                Bank(u);
+                End(u.PlayerIndex, false, "relic target reached");
+                return CommandResult.Success;
+            }
+            int bankable = State.Rules.Victory == VictoryCondition.RelicHeist ? u.Carried.Count - u.CarriedRelics : u.Carried.Count;
+            if (State.Map.Get(u.Position) == TileType.Exit && bankable > 0)
             {
                 Bank(u);
                 u.ApRemaining--;
@@ -492,16 +528,31 @@ namespace Vaultbreakers.Core.Match
                 if (!CheckVictory()) FinishHunterTurn(u, false);
                 return CommandResult.Success;
             }
-            // 3) Pick up loot
+            // 3) Pick up loot. Relics come first, and a relic swaps out your least valuable non-relic item if your
+            //    bag is full — a bag of trinkets must never lock a hunter out of the objective.
             if (State.GroundLoot.TryGetValue(u.Position, out List<LootItem> pile) && pile.Count > 0)
             {
-                if (u.Carried.Count >= u.Stats.Carry) return CommandResult.Fail("bag full");
-                LootItem item = pile[pile.Count - 1];
-                pile.RemoveAt(pile.Count - 1);
+                int pick = pile.Count - 1;
+                for (int i = 0; i < pile.Count; i++) if (pile[i].IsRelic) { pick = i; break; }
+                LootItem item = pile[pick];
+
+                if (u.Carried.Count >= u.Stats.Carry)
+                {
+                    int drop = -1;
+                    if (item.IsRelic)
+                        for (int i = 0; i < u.Carried.Count; i++)
+                            if (!u.Carried[i].IsRelic && (drop < 0 || u.Carried[i].Value < u.Carried[drop].Value)) drop = i;
+                    if (drop < 0) return CommandResult.Fail("bag full");
+                    pile.Add(u.Carried[drop]);
+                    u.Carried.RemoveAt(drop);
+                }
+
+                pile.Remove(item);
                 if (pile.Count == 0) State.GroundLoot.Remove(u.Position);
                 u.Carried.Add(item);
                 u.ApRemaining--;
                 Bus.Publish(new LootPickedUp { UnitId = u.Id, ItemId = item.ItemId, IsRelic = item.IsRelic, IsEgg = item.IsEgg });
+                CheckVictory();
                 return CommandResult.Success;
             }
             // 4) Revive an adjacent downed ally
@@ -523,18 +574,55 @@ namespace Vaultbreakers.Core.Match
 
         private void Bank(Unit u)
         {
+            // Heist: relics only leave your bag by winning (extraction); everything else banks normally.
+            bool keepRelics = State.Rules.Victory == VictoryCondition.RelicHeist && u.CarriedRelics < State.Rules.RelicTarget;
             int value = 0, relics = 0;
-            for (int i = 0; i < u.Carried.Count; i++)
+            for (int i = u.Carried.Count - 1; i >= 0; i--)
             {
+                if (keepRelics && u.Carried[i].IsRelic) continue;
                 value += u.Carried[i].Value;
                 if (u.Carried[i].IsRelic) relics++;
+                u.Carried.RemoveAt(i);
             }
-            u.Carried.Clear();
             int seat = Math.Max(0, u.PlayerIndex);
             State.BankedValue[seat] += value;
             State.BankedRelics[seat] += relics;
             State.TeamBankedRelics += relics;
             Bus.Publish(new LootBanked { UnitId = u.Id, PlayerIndex = u.PlayerIndex, Value = value, Relics = relics });
+        }
+
+        internal CommandResult HandleSkill(UseSkillCommand c)
+        {
+            if (State.Phase == MatchPhase.HunterTurn && CurrentHunter.Id == c.ActorId)
+            {
+                SkillDef pre = CurrentHunter.FindSkill(c.SkillId);
+                if (pre == null) return CommandResult.Fail("unknown skill");
+                CommandResult v = ValidateActor(c, out Unit u, pre.ApCost);
+                if (!v.Ok) return v;
+                if (!u.Cooldowns.IsReady(pre.Id)) return CommandResult.Fail("on cooldown");
+                if (!SkillEffects.TryGet(pre.Id, out SkillEffect effect)) return CommandResult.Fail("skill has no effect registered");
+
+                CommandResult r = effect(this, u, pre, c);
+                if (!r.Ok) return r;
+                u.ApRemaining -= pre.ApCost;
+                u.Cooldowns.Trigger(pre.Id, pre.CooldownRounds);
+                Bus.Publish(new SkillUsed { UnitId = u.Id, SkillId = pre.Id, TargetId = c.TargetId });
+                if (CheckVictory()) return CommandResult.Success;
+                if (State.Phase == MatchPhase.HunterTurn && !u.IsActive) FinishHunterTurn(u, false);
+                return CommandResult.Success;
+            }
+            return CommandResult.Fail("not your turn");
+        }
+
+        /// <summary>For skill effects: damage that respects Shield and knock-out rules.</summary>
+        internal bool DealDamage(Unit u, int amount, int sourceId) => ApplyDamage(u, amount, sourceId);
+
+        /// <summary>True if <paramref name="unit"/> can reach <paramref name="tile"/> within <paramref name="maxCost"/> (occupied tiles block).</summary>
+        public bool IsReachableWithin(Unit unit, GridPos tile, int maxCost)
+        {
+            _moveField.Compute(State.Map, unit.Position, maxCost, _isOccupied);
+            int d = _moveField.DistanceTo(tile);
+            return d != DistanceField.Unreached && d > 0;
         }
 
         internal CommandResult HandleEndTurn(EndTurnCommand c)
@@ -553,11 +641,38 @@ namespace Vaultbreakers.Core.Match
             RulesetConfig r = State.Rules;
             bool dreadOver = r.DreadClock && State.Dread >= r.DreadMax;
 
+            if (r.Victory == VictoryCondition.RelicHeist || r.Victory == VictoryCondition.RelicHold)
+                foreach (int id in State.SeatOrder)
+                {
+                    Unit h = State.Find(id);
+                    if (h.IsActive && h.CarriedRelics >= r.RelicTarget)
+                    {
+                        if (!h.Statuses.Has(StatusType.Marked)) h.HoldWitnessMask = 0; // a new hold starts now
+                        h.Statuses.Apply(StatusType.Marked, 1, 99);
+                    }
+                    else if (h.Statuses.Has(StatusType.Marked))
+                    {
+                        h.Statuses.Remove(StatusType.Marked);
+                        h.HoldWitnessMask = 0;
+                    }
+                }
+
             switch (r.Victory)
             {
-                case VictoryCondition.RelicRace:
+                case VictoryCondition.RelicEscape:
                     for (int s = 0; s < State.SeatOrder.Count; s++)
                         if (State.BankedRelics[s] >= r.RelicTarget) return End(s, false, "relic target reached");
+                    if (dreadOver) return End(HighestBankedSeat(), false, "vault collapsed: most loot wins");
+                    break;
+
+                case VictoryCondition.RelicGrab:
+                    for (int s = 0; s < State.SeatOrder.Count; s++)
+                        if (State.Find(State.SeatOrder[s]).CarriedRelics >= r.RelicTarget) return End(s, false, "relic target reached");
+                    if (dreadOver) return End(HighestBankedSeat(), false, "vault collapsed: most loot wins");
+                    break;
+
+                case VictoryCondition.RelicHeist:
+                case VictoryCondition.RelicHold:
                     if (dreadOver) return End(HighestBankedSeat(), false, "vault collapsed: most loot wins");
                     break;
 
@@ -609,6 +724,15 @@ namespace Vaultbreakers.Core.Match
 
         private int CompareSeats(int a, int b)
         {
+            if (State.Rules.Victory == VictoryCondition.RelicGrab || State.Rules.Victory == VictoryCondition.RelicHeist
+                || State.Rules.Victory == VictoryCondition.RelicHold)
+            {
+                // Grab: relics held decide first; then everything you're holding or banked.
+                Unit ua = State.Find(State.SeatOrder[a]), ub = State.Find(State.SeatOrder[b]);
+                int byRelics = ua.CarriedRelics.CompareTo(ub.CarriedRelics);
+                if (byRelics != 0) return byRelics;
+                return (State.BankedValue[a] + ua.CarriedValue).CompareTo(State.BankedValue[b] + ub.CarriedValue);
+            }
             int c = State.BankedValue[a].CompareTo(State.BankedValue[b]);
             if (c != 0) return c;
             return State.Find(State.SeatOrder[a]).CarriedValue.CompareTo(State.Find(State.SeatOrder[b]).CarriedValue);

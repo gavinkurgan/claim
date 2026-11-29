@@ -19,6 +19,7 @@ M0  M1  M2  M3  M4  M5  M6  M7  M8  M9  M10 M11 M12 M13 M14 M15 M16 ... M24
 | **Paper prototype**: print cards, grid on a whiteboard, 3–4 playtests with friends | 5 | Validated dual-use card tension, combat math, round length |
 | Spreadsheet: damage vs HP, deck pip curves, economy faucets | 2 | `balance.xlsx` |
 | Core architecture + tests (this repo) | 5 | ✅ done: Core sim, procgen, timers, save, bots, harness |
+| Rivalry end-condition study (simulated) | 2 | ✅ done: Grab & Hold chosen ([doc 08](08_Rivalry_End_Condition_Evaluation.md)) |
 | Art direction test: 1 hunter + 1 tile set block-out, Switch-budget check | 4 | Style frame |
 | Nintendo developer portal application, Steamworks account | 1 | Access requests in flight early |
 
@@ -33,7 +34,7 @@ Scope: greybox, 1 biome, 2 classes (Vanguard, Delver), Relic Race, 1–4 players
 | Area | Tasks | Days |
 |---|---|---|
 | Board | Tile rendering from `GridMap`, combine meshes, camera (rotate/zoom/frame), cursor (mouse + gamepad) | 10 |
-| Turn UI | Hand view, card select → reachable tiles / targets, AP pips, end turn, reaction panel | 12 |
+| Turn UI | Hand view, card select → reachable tiles / targets, AP pips, end turn, reaction panel (✅ scripts drafted: `BoardController`, `HandView`, `ReactionPanel` — need scene/prefab hookup) | 12 |
 | Rules | Wire `MatchController` end-to-end; zone of control; interact (chest/bank); world phase presentation | 8 |
 | Content | 2 classes × starter decks; 4 enemy types; 1 tile set (greybox) | 6 |
 | Input | `LocalPlayerRegistry` joining, routing by seat, peek | 5 |

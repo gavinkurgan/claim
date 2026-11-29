@@ -11,7 +11,7 @@ presets are `RulesetDefinition` ScriptableObjects. Adding a mode = authoring an 
 |---|---|---|---|
 | Pitch | "Every hunter for themselves." | "One team. One way out." | "A story that remembers." |
 | Colour / icon | Crimson · crossed blades | Teal · linked hands | Gold · open book |
-| Victory | First to bank N relics (Relic Race) · most value at collapse (Bounty) | Bank every relic **and** every living hunter extracts | Chapter objective (boss, escort, survive, purge…) |
+| Victory | Hold 2 of 3 relics through a full round of rival turns (Relic Race = *Grab & Hold*) · most value at collapse (Bounty) | Bank every relic **and** every living hunter extracts | Chapter objective (boss, escort, survive, purge…) |
 | PvP strikes | On | Off | Off |
 | Stealing | On (Pickpocket, KO spills) | Off | Off |
 | Loot | Individual scoreboard | Shared pool | Shared stash, persists |
@@ -26,10 +26,15 @@ presets are `RulesetDefinition` ScriptableObjects. Adding a mode = authoring an 
 ### 1.1 Rivalry presets
 | Preset | Rules | Length |
 |---|---|---|
-| **Relic Race** (default) | 3 relics on map, first to bank 2 wins; collapse → most banked value | 15–20 rounds |
+| **Relic Race** (default) — *Grab & Hold* | 3 relics on map. Holding 2 makes you **Marked**; still holding both when your turn starts, after every rival has had a turn, wins. Collapse → most relics held, then loot | 14–16 rounds |
+| **Grab & Escape** (option) | First to bank 2 relics at the exit | ~18 rounds, often clock-decided |
+| **Heist** (experimental, 2–3 players) | Hold 2, then walk them out of the exit; Marked while holding | 17–18 rounds, most interaction |
 | **Bounty** | Most banked value at collapse; KO a hunter → steal their **bounty token** (+value) | 14 rounds |
 | **Secret Bounties** (mutator) | Each player draws 2 hidden **Bounty cards** at start ("Bank an Ember item", "KO a relic carrier", "Open 3 chests") worth bonus points revealed at the end | +0 |
 | **King of the Vault** (post-EA) | Hold the throne tile; points per round | 12 rounds |
+
+Why Grab & Hold and not "first to grab" or "grab and escape": see the simulation study in
+[08_Rivalry_End_Condition_Evaluation.md](08_Rivalry_End_Condition_Evaluation.md).
 
 ### 1.2 Expedition presets
 | Preset | Objective |

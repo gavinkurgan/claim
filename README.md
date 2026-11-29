@@ -17,23 +17,28 @@ Unity 6 LTS · C# · URP · Windows (Steam) first, Nintendo Switch second.
 | [05 Procedural Generation](docs/05_Procedural_Generation.md) | Dungeon pipeline + fairness pass, treasure, spawning, event deck, difficulty, Omens |
 | [06 Production Plan](docs/06_Production_Plan.md) | MVP → Vertical Slice → Early Access → 1.0 roadmaps, task breakdowns, MoSCoW, risks |
 | [07 Art Direction](docs/07_Art_Direction.md) | Pipeline, character/environment/UI style, animation lists, optimization, polygon budgets |
+| [08 Rivalry End-Condition Evaluation](docs/08_Rivalry_End_Condition_Evaluation.md) | Grab vs Grab & Escape vs Heist vs **Grab & Hold** across 2,400 simulated matches; decision, bugs found, Delver tuning |
 
 ## What's implemented
 `Assets/_Project/Scripts/Core` is a **pure C#, deterministic simulation** (no `UnityEngine` references, enforced by its
 asmdef): seeded PCG32 RNG, grid + allocation-free distance fields, decks with per-player shuffle streams, deck-building
 validator, combat resolver, status effects, the full match turn/round/reaction/world-phase flow, commands, decision
 timers with timeout policies, utility-AI monsters, a hunter bot, procedural dungeons with a fairness pass, nested loot
-tables with pity, eggs/hatching/familiars, and a versioned, corruption-tolerant save system.
+tables with pity, eggs/hatching/familiars, class skills with cooldowns, four Rivalry victory variants, and a versioned,
+corruption-tolerant save system.
 
 `Data` holds ScriptableObject definitions; `Runtime` holds the thin Unity layer (composition root, game-flow FSM, match
-runner, board view with presentation queue, timer UI, 6-seat input registry, save/platform/Addressables services);
+runner, board view with presentation queue, MVP board controller / hand view / reaction panel, timer UI, 6-seat input
+registry, save/platform/Addressables services);
 `Editor` has a content validator.
 
 ## Run the tests (no Unity needed)
 ```bash
-dotnet test Tests.DotNet                       # 22 tests, < 1 s
+dotnet test Tests.DotNet                       # 35 tests, ~1 s
 dotnet test Tests.DotNet --filter "FullyQualifiedName~BalanceSimulation" --logger "console;verbosity=detailed"
-                                               # 300 all-bot matches → seat win rates, match length, end reasons
+                                               # 300 all-bot matches of the default Relic Race
+dotnet test Tests.DotNet --filter "FullyQualifiedName~RivalryEvaluation" --logger "console;verbosity=detailed"
+                                               # 2,400 matches: Rivalry end-condition comparison + Delver tuning
 ```
 The same test files run in Unity's Test Runner (EditMode).
 
