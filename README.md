@@ -1,0 +1,47 @@
+# Vaultbreakers *(working title)*
+
+A tactical, card-driven treasure-hunting board game in 3D for **1–6 players on one screen** — a spiritual successor to
+the late-90s console "board-game dungeon crawler" genre, with an original world, characters and art.
+Unity 6 LTS · C# · URP · Windows (Steam) first, Nintendo Switch second.
+
+> Every card is a choice between **going further** and **fighting harder**: play it for its action, or face-down to move
+> its number of tiles.
+
+## Design & production docs
+| Doc | Contents |
+|---|---|
+| [01 Game Design Document](docs/01_Game_Design_Document.md) | Vision, pillars, core loop, classes & skills, progression, equipment, **eggs & familiars**, loot tables, economy, enemies, bosses |
+| [02 Combat & Cards](docs/02_Combat_and_Cards.md) | Per-turn deck draw, **deck customization rules**, combat math, reactions, statuses, positioning, environment, AI, PvE balance |
+| [03 Modes, Quests, Timers & Multiplayer](docs/03_Modes_Quests_Multiplayer.md) | **Rivalry / Expedition / Saga** mode families and selection UX, quest system, **decision timers & timeout policies**, same-screen 6-player UX, online plan |
+| [04 Technical Architecture](docs/04_Technical_Architecture.md) | Layers, folders, asmdefs, patterns, ScriptableObjects, save/load, events, FSMs, DI, Addressables, input, **Switch budgets**, setup steps |
+| [05 Procedural Generation](docs/05_Procedural_Generation.md) | Dungeon pipeline + fairness pass, treasure, spawning, event deck, difficulty, Omens |
+| [06 Production Plan](docs/06_Production_Plan.md) | MVP → Vertical Slice → Early Access → 1.0 roadmaps, task breakdowns, MoSCoW, risks |
+| [07 Art Direction](docs/07_Art_Direction.md) | Pipeline, character/environment/UI style, animation lists, optimization, polygon budgets |
+
+## What's implemented
+`Assets/_Project/Scripts/Core` is a **pure C#, deterministic simulation** (no `UnityEngine` references, enforced by its
+asmdef): seeded PCG32 RNG, grid + allocation-free distance fields, decks with per-player shuffle streams, deck-building
+validator, combat resolver, status effects, the full match turn/round/reaction/world-phase flow, commands, decision
+timers with timeout policies, utility-AI monsters, a hunter bot, procedural dungeons with a fairness pass, nested loot
+tables with pity, eggs/hatching/familiars, and a versioned, corruption-tolerant save system.
+
+`Data` holds ScriptableObject definitions; `Runtime` holds the thin Unity layer (composition root, game-flow FSM, match
+runner, board view with presentation queue, timer UI, 6-seat input registry, save/platform/Addressables services);
+`Editor` has a content validator.
+
+## Run the tests (no Unity needed)
+```bash
+dotnet test Tests.DotNet                       # 22 tests, < 1 s
+dotnet test Tests.DotNet --filter "FullyQualifiedName~BalanceSimulation" --logger "console;verbosity=detailed"
+                                               # 300 all-bot matches → seat win rates, match length, end reasons
+```
+The same test files run in Unity's Test Runner (EditMode).
+
+## Open in Unity
+1. `git lfs install`, then add this folder in Unity Hub with the newest **Unity 6 LTS**.
+2. Unity generates `ProjectSettings/` and resolves `Packages/manifest.json`.
+3. Follow [Technical Architecture §14](docs/04_Technical_Architecture.md#14-unity-project-setup-step-by-step) to create
+   scenes, the `GameDatabase` asset and the first card/class definitions.
+
+> The Unity-side scripts (`Data`, `Runtime`, `Editor`) are written against Unity 6 APIs but have not yet been compiled in
+> the editor; `Core` and the tests are compiled and verified with .NET (C# 9, matching Unity).

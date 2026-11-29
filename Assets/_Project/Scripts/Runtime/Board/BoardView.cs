@@ -1,0 +1,135 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using Vaultbreakers.Core.Grid;
+using Vaultbreakers.Core.Match;
+using Vaultbreakers.Core.ProcGen;
+using Vaultbreakers.Runtime.Assets;
+
+namespace Vaultbreakers.Runtime.Board
+{
+    /// <summary>
+    /// Renders the board and animates simulation events in order.
+    /// Switch-critical choices:
+    ///  - Tiles are instanced once at generation time, then StaticBatchingUtility.Combine'd: a 36×36 board
+    ///    becomes a handful of draw calls instead of ~1,300. (Lightmaps cannot be baked for procedural maps,
+    ///    so tiles ship with lighting/AO baked into vertex colour / the palette texture.)
+    ///  - All tiles share ONE material + ONE palette atlas, so the SRP Batcher and static batching both work.
+    ///  - Unit views are pooled; no Instantiate/Destroy during a match.
+    ///  - Events go into a queue and play sequentially; MatchRunner waits for IsIdle before the next decision.
+    /// </summary>
+    public sealed class BoardView : MonoBehaviour
+    {
+        [System.Serializable]
+        public struct TilePrefab { public TileType type; public GameObject prefab; }
+
+        [SerializeField] private TilePrefab[] tilePrefabs;
+        [SerializeField] private GameObject wallPrefab;
+        [SerializeField] private GameObject unitPlaceholderPrefab;
+        [SerializeField] private float tileSize = 1f;
+        [SerializeField] private float moveSecondsPerTile = 0.08f;
+
+        private readonly Queue<IEnumerator> _presentation = new Queue<IEnumerator>();
+        private readonly Dictionary<int, Transform> _units = new Dictionary<int, Transform>();
+        private MatchController _match;
+        private AssetService _assets;
+        private Transform _tileRoot;
+        private bool _playing;
+
+        public bool IsIdle => !_playing && _presentation.Count == 0;
+
+        public void Construct(MatchController match, AssetService assets)
+        {
+            _match = match;
+            _assets = assets;
+            match.Bus.Subscribe<UnitMoved>(e => _presentation.Enqueue(AnimateMove(e)));
+            match.Bus.Subscribe<UnitDamaged>(e => _presentation.Enqueue(Flash(e.UnitId)));
+            match.Bus.Subscribe<UnitKnockedOut>(e => _presentation.Enqueue(KnockOut(e.UnitId)));
+            match.Bus.Subscribe<AttackResolved>(e => _presentation.Enqueue(Wait(0.25f)));
+        }
+
+        public void BuildDungeon(DungeonResult d)
+        {
+            _tileRoot = new GameObject("Tiles").transform;
+            _tileRoot.SetParent(transform, false);
+            GridMap map = d.Map;
+            for (int y = 0; y < map.Height; y++)
+                for (int x = 0; x < map.Width; x++)
+                {
+                    var p = new GridPos(x, y);
+                    TileType t = map.Get(p);
+                    GameObject prefab = t == TileType.Wall ? (HasFloorNeighbour(map, p) ? wallPrefab : null) : PrefabFor(t);
+                    if (prefab == null) continue; // solid rock nobody can see: don't spawn it at all
+                    Instantiate(prefab, ToWorld(p), Quaternion.identity, _tileRoot);
+                }
+            // Runtime static batching needs Read/Write enabled on tile meshes (small meshes: acceptable cost).
+            StaticBatchingUtility.Combine(_tileRoot.gameObject);
+
+            foreach (Unit u in _match.State.Units)
+            {
+                // MVP placeholder; production loads the class/enemy prefab by Addressable key via _assets.
+                Transform view = Instantiate(unitPlaceholderPrefab, ToWorld(u.Position), Quaternion.identity, transform).transform;
+                view.name = $"{u.DefinitionId}#{u.Id}";
+                _units[u.Id] = view;
+            }
+        }
+
+        private void Update()
+        {
+            if (_playing || _presentation.Count == 0) return;
+            StartCoroutine(Play(_presentation.Dequeue()));
+        }
+
+        private IEnumerator Play(IEnumerator step)
+        {
+            _playing = true;
+            yield return step;
+            _playing = false;
+        }
+
+        private IEnumerator AnimateMove(UnitMoved e)
+        {
+            if (!_units.TryGetValue(e.UnitId, out Transform t)) yield break;
+            Vector3 from = ToWorld(e.From), to = ToWorld(e.To);
+            float duration = Mathf.Max(0.1f, e.Cost * moveSecondsPerTile);
+            // Straight lerp for the MVP; production replays the DistanceField path tile by tile.
+            for (float k = 0f; k < 1f; k += Time.deltaTime / duration)
+            {
+                t.position = Vector3.Lerp(from, to, k);
+                yield return null;
+            }
+            t.position = to;
+        }
+
+        private IEnumerator Flash(int unitId)
+        {
+            if (!_units.TryGetValue(unitId, out Transform t)) yield break;
+            Vector3 s = t.localScale;
+            t.localScale = s * 1.15f;
+            yield return new WaitForSeconds(0.12f);
+            t.localScale = s;
+        }
+
+        private IEnumerator KnockOut(int unitId)
+        {
+            if (_units.TryGetValue(unitId, out Transform t)) t.gameObject.SetActive(false);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        private static IEnumerator Wait(float s) { yield return new WaitForSeconds(s); }
+
+        private GameObject PrefabFor(TileType t)
+        {
+            foreach (TilePrefab tp in tilePrefabs) if (tp.type == t) return tp.prefab;
+            return tilePrefabs.Length > 0 ? tilePrefabs[0].prefab : null;
+        }
+
+        private static bool HasFloorNeighbour(GridMap map, GridPos p)
+        {
+            for (int d = 0; d < 4; d++) if (map.IsWalkable(p + GridPos.Directions4[d])) return true;
+            return false;
+        }
+
+        public Vector3 ToWorld(GridPos p) => new Vector3(p.X * tileSize, 0f, p.Y * tileSize);
+    }
+}

@@ -1,0 +1,136 @@
+using System.Collections.Generic;
+using UnityEngine;
+using Vaultbreakers.Core.AI;
+using Vaultbreakers.Core.Cards;
+using Vaultbreakers.Core.Combat;
+using Vaultbreakers.Core.Commands;
+using Vaultbreakers.Core.Events;
+using Vaultbreakers.Core.Match;
+using Vaultbreakers.Core.ProcGen;
+using Vaultbreakers.Core.Turn;
+using Vaultbreakers.Data;
+using Vaultbreakers.Runtime.Flow;
+using Vaultbreakers.Runtime.UI;
+
+namespace Vaultbreakers.Runtime.Board
+{
+    /// <summary>
+    /// Match scene installer + driver. Owns the pure MatchController and bridges it to Unity:
+    ///  - builds the dungeon + match from the lobby's MatchRequest
+    ///  - forwards simulation events to views (BoardView animates them via a presentation queue)
+    ///  - only hands control to the next human/bot/timer when the presentation queue is idle,
+    ///    so the sim can resolve instantly while the player still sees every step in order.
+    /// </summary>
+    public sealed class MatchRunner : MonoBehaviour
+    {
+        [SerializeField] private BoardView board;
+        [SerializeField] private TurnTimerView timerView;
+        [SerializeField] private float botThinkDelay = 0.6f;
+
+        private GameFlow _flow;
+        private MatchController _match;
+        private TurnTimer _timer;
+        private float _botDelay;
+        private AwaitingInput _lastAwaiting;
+
+        public MatchController Match => _match;
+
+        private void Awake()
+        {
+            _flow = SceneContext.Flow;
+            if (_flow?.PendingMatch == null) { Debug.LogError("Match scene opened without a MatchRequest."); enabled = false; return; }
+            Build(_flow.PendingMatch);
+        }
+
+        private void Build(MatchRequest req)
+        {
+            GameDatabase db = _flow.Services.Database;
+            int seats = req.SeatHunterIds.Length;
+            DungeonResult dungeon = new DungeonGenerator().Generate(req.Seed, DungeonSettings.ForPlayers(seats, req.Depth));
+
+            var hunters = new List<HunterSetup>(seats);
+            for (int i = 0; i < seats; i++)
+            {
+                // MVP: class starter decks. Later: the hunter save's custom deck + equipment/familiar cards.
+                ClassDefinition cls = db.Get<ClassDefinition>(req.SeatHunterIds[i]) ?? db.classes[0];
+                var h = new HunterSetup { DefinitionId = cls.Id, Stats = cls.baseStats, AttackRange = cls.attackRange, IsBot = req.SeatIsBot[i] };
+                foreach (CardDefinition c in cls.starterDeck) h.Deck.Add(c.Runtime);
+                hunters.Add(h);
+            }
+
+            var worldDeck = new List<CardDef>();
+            for (int pips = 1; pips <= 6; pips++) { worldDeck.Add(new CardDef("world_" + pips, CardType.Strike, pips)); worldDeck.Add(new CardDef("world_" + pips, CardType.Strike, pips)); }
+
+            MatchState state = MatchFactory.Build(dungeon, req.Rules, hunters, req.Seed ^ 0x5EEDUL, tier => MonsterFor(db, tier), worldDeck);
+            _match = new MatchController(state, new EventBus()) { AutoPlayer = new HunterBot(), MonsterBrain = new MonsterBrain() };
+            _timer = new TurnTimer(req.Rules.Timer, seats);
+            _timer.Expired += OnTimerExpired;
+
+            board.Construct(_match, _flow.Services.Assets);
+            board.BuildDungeon(dungeon);
+            timerView.Construct(_timer);
+            _match.Bus.Subscribe<MatchEnded>(OnMatchEnded);
+            _match.Start();
+        }
+
+        private static MonsterSetup MonsterFor(GameDatabase db, SpawnTier tier)
+        {
+            EnemyDefinition best = null;
+            foreach (EnemyDefinition e in db.enemies)
+                if (e.spawnCost == (int)tier) { best = e; break; }
+            if (best == null) return new MonsterSetup { DefinitionId = "placeholder", Stats = new Stats { MaxHp = 6 * (int)tier, Attack = (int)tier / 2 } };
+            return new MonsterSetup { DefinitionId = best.Id, Stats = best.stats, Move = best.move, AttackRange = best.attackRange, GuardPips = best.guardPips, BrainId = best.brainId };
+        }
+
+        private void Update()
+        {
+            if (_match == null || _match.State.Phase == MatchPhase.Ended) return;
+            if (!board.IsIdle) return; // let the player see what just happened
+
+            AwaitingInput a = _match.Awaiting;
+            if (a.Kind != _lastAwaiting.Kind || a.UnitId != _lastAwaiting.UnitId)
+            {
+                _lastAwaiting = a;
+                _botDelay = botThinkDelay;
+                if (a.IsBot) _timer.Stop(); else _timer.Begin(a.PlayerIndex, a.Kind);
+            }
+
+            if (a.IsBot)
+            {
+                _botDelay -= Time.deltaTime;
+                if (_botDelay <= 0f) { _match.RunAutoPlay(); _lastAwaiting = default; }
+                return;
+            }
+            _timer.Tick(Time.unscaledDeltaTime);
+        }
+
+        /// <summary>Called by input/UI. Returns false (with a reason for the toast) if the command was illegal.</summary>
+        public bool TrySubmit(GameCommand command, out string error)
+        {
+            CommandResult r = _match.Submit(command);
+            error = r.Error;
+            // The clock is per decision-owner, not per command: acting does NOT refill your time.
+            return r.Ok;
+        }
+
+        private void OnTimerExpired(int seat, InputKind kind)
+        {
+            var policy = kind == InputKind.Reaction ? _match.State.Rules.Timer.ReactionPolicy : _match.State.Rules.Timer.TurnPolicy;
+            TimeoutResolver.Resolve(_match, policy);
+            _lastAwaiting = default;
+        }
+
+        private void OnMatchEnded(MatchEnded e)
+        {
+            _timer.Stop();
+            // Hand results to the flow; the Results scene reads them for rewards, XP and saga continuity.
+            _flow.Go(FlowState.Results);
+        }
+
+        private void OnDestroy()
+        {
+            if (_timer != null) _timer.Expired -= OnTimerExpired;
+            _match?.Bus.Clear();
+        }
+    }
+}

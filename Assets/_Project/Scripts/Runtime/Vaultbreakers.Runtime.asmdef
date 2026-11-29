@@ -1,0 +1,17 @@
+{
+    "name": "Vaultbreakers.Runtime",
+    "rootNamespace": "Vaultbreakers.Runtime",
+    "references": [
+        "Vaultbreakers.Core",
+        "Vaultbreakers.Data",
+        "Unity.InputSystem",
+        "Unity.Addressables",
+        "Unity.ResourceManager",
+        "Unity.TextMeshPro"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "autoReferenced": true,
+    "noEngineReferences": false
+}

@@ -1,0 +1,14 @@
+name: Core tests
+on:
+  push:
+  pull_request:
+jobs:
+  dotnet-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Run engine-free simulation tests (no Unity license needed)
+        run: dotnet test Tests.DotNet --logger "console;verbosity=normal"

@@ -1,0 +1,23 @@
+using Vaultbreakers.Core.Combat;
+using Vaultbreakers.Core.Events;
+using Vaultbreakers.Core.Grid;
+
+namespace Vaultbreakers.Core.Match
+{
+    // Simulation → presentation. Views animate these; they never mutate state themselves.
+    public struct RoundStarted : IGameEvent { public int Round; public int Dread; }
+    public struct TurnStarted : IGameEvent { public int UnitId; public int PlayerIndex; public int Round; }
+    public struct TurnEnded : IGameEvent { public int UnitId; public int BraceGained; public bool TimedOut; }
+    public struct WorldPhaseStarted : IGameEvent { public int Round; }
+    public struct DreadAdvanced : IGameEvent { public int Dread; public int Max; public bool WaveTriggered; }
+    public struct CardPlayed : IGameEvent { public int UnitId; public int CardInstanceId; public bool AsMovement; }
+    public struct UnitMoved : IGameEvent { public int UnitId; public GridPos From; public GridPos To; public int Cost; }
+    public struct AttackDeclared : IGameEvent { public int AttackerId; public int DefenderId; public int StrikePips; public bool AwaitingResponse; }
+    public struct AttackResolved : IGameEvent { public int AttackerId; public int DefenderId; public AttackOutcome Outcome; }
+    public struct UnitDamaged : IGameEvent { public int UnitId; public int Amount; public int HpAfter; }
+    public struct UnitKnockedOut : IGameEvent { public int UnitId; public int LootDropped; }
+    public struct LootPickedUp : IGameEvent { public int UnitId; public string ItemId; public bool IsRelic; public bool IsEgg; }
+    public struct LootBanked : IGameEvent { public int UnitId; public int PlayerIndex; public int Value; public int Relics; }
+    public struct StatusApplied : IGameEvent { public int UnitId; public StatusType Type; public int Stacks; }
+    public struct MatchEnded : IGameEvent { public int WinningPlayer; public bool TeamWon; public string Reason; }
+}

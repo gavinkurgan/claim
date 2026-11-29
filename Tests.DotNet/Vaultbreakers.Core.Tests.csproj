@@ -1,0 +1,26 @@
+<!--
+  Headless test harness for the engine-free simulation core.
+  Compiles Assets/_Project/Scripts/Core and Assets/_Project/Tests/EditMode directly (no Unity needed),
+  so CI and pre-commit checks run in seconds:   dotnet test Tests.DotNet
+  LangVersion is pinned to 9.0 to match Unity's C# compiler: code that builds here builds in Unity.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assets/_Project/Scripts/Core/**/*.cs" />
+    <Compile Include="../Assets/_Project/Tests/EditMode/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,9 @@
+<!-- Prevents IL2CPP managed code stripping from removing members that Newtonsoft.Json reaches via reflection. -->
+<linker>
+  <assembly fullname="Vaultbreakers.Core">
+    <namespace fullname="Vaultbreakers.Core.Save" preserve="all" />
+    <namespace fullname="Vaultbreakers.Core.Familiars" preserve="all" />
+    <namespace fullname="Vaultbreakers.Core.Random" preserve="all" />
+    <namespace fullname="Vaultbreakers.Core.Modes" preserve="all" />
+  </assembly>
+</linker>

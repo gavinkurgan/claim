@@ -1,0 +1,10 @@
+{
+    "name": "Vaultbreakers.Editor",
+    "rootNamespace": "Vaultbreakers.EditorTools",
+    "references": ["Vaultbreakers.Core", "Vaultbreakers.Data", "Vaultbreakers.Runtime"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "autoReferenced": false,
+    "noEngineReferences": false
+}

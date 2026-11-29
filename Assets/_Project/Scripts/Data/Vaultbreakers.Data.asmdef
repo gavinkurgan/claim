@@ -1,0 +1,10 @@
+{
+    "name": "Vaultbreakers.Data",
+    "rootNamespace": "Vaultbreakers.Data",
+    "references": ["Vaultbreakers.Core"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "autoReferenced": false,
+    "noEngineReferences": false
+}

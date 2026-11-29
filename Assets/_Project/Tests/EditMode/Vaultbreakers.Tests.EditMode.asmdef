@@ -1,0 +1,13 @@
+{
+    "name": "Vaultbreakers.Tests.EditMode",
+    "rootNamespace": "Vaultbreakers.Tests",
+    "references": ["Vaultbreakers.Core", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"],
+    "noEngineReferences": false
+}

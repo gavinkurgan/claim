@@ -1,0 +1,630 @@
+using System;
+using System.Collections.Generic;
+using Vaultbreakers.Core.AI;
+using Vaultbreakers.Core.Cards;
+using Vaultbreakers.Core.Combat;
+using Vaultbreakers.Core.Commands;
+using Vaultbreakers.Core.Events;
+using Vaultbreakers.Core.Grid;
+using Vaultbreakers.Core.Modes;
+
+namespace Vaultbreakers.Core.Match
+{
+    public enum InputKind : byte { None, Turn, Reaction }
+
+    /// <summary>Who the game is waiting on. The presentation layer reads this to run the timer and route controllers.</summary>
+    public readonly struct AwaitingInput
+    {
+        public readonly InputKind Kind;
+        public readonly int UnitId;
+        public readonly int PlayerIndex;
+        public readonly bool IsBot;
+        public AwaitingInput(InputKind kind, int unitId, int playerIndex, bool isBot)
+        { Kind = kind; UnitId = unitId; PlayerIndex = playerIndex; IsBot = isBot; }
+    }
+
+    /// <summary>
+    /// Round structure (simple, readable on a shared screen, fair for competitive play):
+    ///   Round N: every hunter takes one turn in seat order (first seat rotates each round)
+    ///            → World Phase: monsters act, hazards tick, Dread clock advances
+    /// A hunter turn: status tick → draw up to hand size → spend AP (move/attack/interact) → end (brace).
+    /// The controller is engine-free and single-threaded; Unity only calls Submit() and reads state/events.
+    /// </summary>
+    public sealed class MatchController
+    {
+        public const int MaxBrace = 3;
+        public const int MaxCommandsPerBotTurn = 12;
+
+        public readonly MatchState State;
+        public readonly EventBus Bus;
+        public readonly List<GameCommand> History = new List<GameCommand>(512);
+        public IAutoPlayer AutoPlayer { get; set; }
+        public IMonsterBrain MonsterBrain { get; set; }
+
+        /// <summary>Optional Saga/quest objective hook: return true = team won, false = team lost, null = keep playing.</summary>
+        public Func<MatchState, bool?> StoryObjective { get; set; }
+
+        private readonly DistanceField _moveField = new DistanceField();
+        private readonly Func<int, bool> _isOccupied;
+
+        public MatchController(MatchState state, EventBus bus)
+        {
+            State = state ?? throw new ArgumentNullException(nameof(state));
+            Bus = bus ?? new EventBus();
+            _isOccupied = IsOccupiedIndex; // cached delegate: no per-query allocation
+        }
+
+        // ------------------------------------------------------------------ flow
+
+        public void Start()
+        {
+            if (State.Phase != MatchPhase.NotStarted) throw new InvalidOperationException("Match already started.");
+            State.Round = 1;
+            BeginRound();
+        }
+
+        public Unit CurrentHunter
+        {
+            get
+            {
+                if (State.SeatOrder.Count == 0) return null;
+                int seat = (State.StartSeatOffset + State.TurnIndexInRound) % State.SeatOrder.Count;
+                return State.Find(State.SeatOrder[seat]);
+            }
+        }
+
+        public AwaitingInput Awaiting
+        {
+            get
+            {
+                if (State.Phase == MatchPhase.HunterTurn)
+                {
+                    Unit u = CurrentHunter;
+                    return new AwaitingInput(InputKind.Turn, u.Id, u.PlayerIndex, u.IsBot);
+                }
+                if (State.Phase == MatchPhase.AwaitingReaction)
+                {
+                    Unit d = State.Find(State.Pending.DefenderId);
+                    return new AwaitingInput(InputKind.Reaction, d.Id, d.PlayerIndex, d.IsBot);
+                }
+                return default;
+            }
+        }
+
+        public CommandResult Submit(GameCommand command)
+        {
+            if (State.Phase == MatchPhase.Ended) return CommandResult.Fail("match ended");
+            CommandResult r = command.Apply(this);
+            if (r.Ok) History.Add(command);
+            return r;
+        }
+
+        /// <summary>Runs a bot's whole turn (or reaction). Also used by the AutoPlay timeout policy.</summary>
+        public void RunAutoPlay()
+        {
+            if (AutoPlayer == null) throw new InvalidOperationException("No AutoPlayer assigned.");
+            AwaitingInput a = Awaiting;
+            if (a.Kind == InputKind.Reaction)
+            {
+                Unit d = State.Find(a.UnitId);
+                Submit(new RespondCommand(d.Id, AutoPlayer.ChooseResponse(State, d, State.Pending)));
+                return;
+            }
+            if (a.Kind != InputKind.Turn) return;
+            int guard = 0;
+            int unitId = a.UnitId;
+            while (State.Phase == MatchPhase.HunterTurn && CurrentHunter.Id == unitId && guard++ < MaxCommandsPerBotTurn)
+            {
+                GameCommand cmd = AutoPlayer.ChooseTurnAction(State, CurrentHunter);
+                if (!Submit(cmd).Ok) break;
+                if (State.Phase == MatchPhase.AwaitingReaction) return; // a human must react to the bot's attack
+            }
+            if (State.Phase == MatchPhase.HunterTurn && CurrentHunter.Id == unitId)
+                Submit(new EndTurnCommand(unitId));
+        }
+
+        private void BeginRound()
+        {
+            State.TurnIndexInRound = 0;
+            Bus.Publish(new RoundStarted { Round = State.Round, Dread = State.Dread });
+            BeginHunterTurn();
+        }
+
+        private void BeginHunterTurn()
+        {
+            while (State.TurnIndexInRound < State.SeatOrder.Count)
+            {
+                Unit u = CurrentHunter;
+                if (PrepareHunterTurn(u))
+                {
+                    State.Phase = MatchPhase.HunterTurn;
+                    Bus.Publish(new TurnStarted { UnitId = u.Id, PlayerIndex = u.PlayerIndex, Round = State.Round });
+                    return;
+                }
+                State.TurnIndexInRound++;
+            }
+            StartWorldPhase();
+        }
+
+        /// <summary>Returns false if this hunter's turn is skipped.</summary>
+        private bool PrepareHunterTurn(Unit u)
+        {
+            if (u.IsExtracted) return false;
+            if (u.IsDown)
+            {
+                if (State.Rules.Knockout != KnockoutRule.DropLootAndRespawn) return false;
+                Respawn(u);
+                return false; // respawning costs your turn
+            }
+
+            StatusTickResult tick = u.Statuses.TickTurnStart();
+            if (tick.Healing > 0) u.Hp = Math.Min(u.Stats.MaxHp, u.Hp + tick.Healing);
+            if (tick.Damage > 0 && ApplyDamage(u, tick.Damage, -1)) return false;
+
+            u.ApRemaining = u.Statuses.Has(StatusType.Stun) ? 0 : u.Stats.ActionPoints + (u.Statuses.Has(StatusType.Haste) ? 1 : 0);
+            u.Deck?.DrawUpTo(State.Rules.HandSize);
+            return true;
+        }
+
+        private void Respawn(Unit u)
+        {
+            u.IsDown = false;
+            u.Hp = Math.Max(1, u.Stats.MaxHp / 2);
+            u.Position = FindFreeNear(u.SpawnPosition);
+        }
+
+        private GridPos FindFreeNear(GridPos origin)
+        {
+            if (State.UnitAt(origin) == null) return origin;
+            _moveField.Compute(State.Map, origin, 8);
+            for (int r = 1; r <= 8; r++)
+                for (int i = 0; i < State.Map.CellCount; i++)
+                {
+                    GridPos p = State.Map.FromIndex(i);
+                    if (_moveField.DistanceTo(p) == r && State.UnitAt(p) == null) return p;
+                }
+            return origin;
+        }
+
+        private void FinishHunterTurn(Unit u, bool timedOut)
+        {
+            int brace = Math.Min(MaxBrace, Math.Max(0, u.ApRemaining));
+            if (brace > 0) u.Statuses.Apply(StatusType.Shield, brace, 1);
+            u.ApRemaining = 0;
+            u.Deck?.TrimToLimitAuto();
+            u.ConsecutiveTimeouts = timedOut ? u.ConsecutiveTimeouts + 1 : 0;
+            Bus.Publish(new TurnEnded { UnitId = u.Id, BraceGained = brace, TimedOut = timedOut });
+            if (CheckVictory()) return;
+            State.TurnIndexInRound++;
+            BeginHunterTurn();
+        }
+
+        private void StartWorldPhase()
+        {
+            State.Phase = MatchPhase.WorldPhase;
+            State.WorldCursor = 0;
+            Bus.Publish(new WorldPhaseStarted { Round = State.Round });
+            ContinueWorldPhase();
+        }
+
+        private void ContinueWorldPhase()
+        {
+            while (State.WorldCursor < State.Units.Count)
+            {
+                Unit m = State.Units[State.WorldCursor++];
+                if (m.IsHunter || !m.IsActive) continue;
+
+                StatusTickResult tick = m.Statuses.TickTurnStart();
+                if (tick.Damage > 0 && ApplyDamage(m, tick.Damage, -1)) continue;
+                if (m.Statuses.Has(StatusType.Stun) || MonsterBrain == null) continue;
+
+                MonsterDecision d = MonsterBrain.Decide(State, m);
+                if (d.MoveTo.HasValue && !m.Statuses.Has(StatusType.Root))
+                {
+                    GridPos from = m.Position;
+                    m.Position = d.MoveTo.Value;
+                    Bus.Publish(new UnitMoved { UnitId = m.Id, From = from, To = m.Position, Cost = from.Manhattan(m.Position) });
+                }
+                if (d.AttackTargetId >= 0)
+                {
+                    Unit target = State.Find(d.AttackTargetId);
+                    if (target != null && target.IsActive && target.Position.Manhattan(m.Position) <= m.AttackRange)
+                    {
+                        int pips = DrawWorldStrike(m);
+                        if (DeclareAttack(m, target, pips, -1)) return; // wait for the defender's reaction
+                        if (State.Phase == MatchPhase.Ended) return;
+                    }
+                }
+            }
+            EndWorldPhase();
+        }
+
+        private int DrawWorldStrike(Unit monster)
+        {
+            if (monster.Deck == null) return State.Rng.Range(1, 7);
+            if (monster.Deck.Draw(1) == 0) return State.Rng.Range(1, 7);
+            Card c = monster.Deck.Hand[monster.Deck.Hand.Count - 1];
+            monster.Deck.Play(c.InstanceId);
+            return c.Def.Pips;
+        }
+
+        private void EndWorldPhase()
+        {
+            if (State.Rules.DreadClock)
+            {
+                State.Dread++;
+                bool wave = State.Rules.DreadWaveEvery > 0 && State.Dread % State.Rules.DreadWaveEvery == 0;
+                Bus.Publish(new DreadAdvanced { Dread = State.Dread, Max = State.Rules.DreadMax, WaveTriggered = wave });
+            }
+            if (CheckVictory()) return;
+            State.Round++;
+            if (State.SeatOrder.Count > 0) State.StartSeatOffset = (State.StartSeatOffset + 1) % State.SeatOrder.Count;
+            BeginRound();
+        }
+
+        // ------------------------------------------------------------------ command handlers
+
+        private CommandResult ValidateActor(GameCommand c, out Unit u, int apCost)
+        {
+            u = null;
+            if (State.Phase != MatchPhase.HunterTurn) return CommandResult.Fail("not a hunter turn");
+            u = CurrentHunter;
+            if (u.Id != c.ActorId) return CommandResult.Fail("not your turn");
+            if (u.ApRemaining < apCost) return CommandResult.Fail("not enough AP");
+            return CommandResult.Success;
+        }
+
+        public int MovementAllowance(Unit u, Card card)
+        {
+            int pips = card.Def.Pips;
+            if (u.Statuses.Has(StatusType.Slow)) pips = Math.Max(1, pips - 2);
+            return pips;
+        }
+
+        /// <summary>Fills <paramref name="results"/> with tiles reachable by playing <paramref name="card"/> for movement.</summary>
+        public void GetReachable(Unit u, Card card, List<GridPos> results)
+        {
+            _moveField.Compute(State.Map, u.Position, MovementAllowance(u, card), _isOccupied);
+            _moveField.CollectReachable(results);
+        }
+
+        internal CommandResult HandleMove(MoveCommand c)
+        {
+            CommandResult v = ValidateActor(c, out Unit u, 1);
+            if (!v.Ok) return v;
+            if (u.Statuses.Has(StatusType.Root)) return CommandResult.Fail("rooted");
+            Card card = u.Deck.FindInHand(c.CardInstanceId);
+            if (card == null) return CommandResult.Fail("card not in hand");
+            _moveField.Compute(State.Map, u.Position, MovementAllowance(u, card), _isOccupied);
+            int cost = _moveField.DistanceTo(c.Destination);
+            if (cost == DistanceField.Unreached || cost == 0) return CommandResult.Fail("destination unreachable");
+
+            u.Deck.Play(card.InstanceId);
+            u.ApRemaining--;
+            GridPos from = u.Position;
+            u.Position = c.Destination;
+            Bus.Publish(new CardPlayed { UnitId = u.Id, CardInstanceId = card.InstanceId, AsMovement = true });
+            Bus.Publish(new UnitMoved { UnitId = u.Id, From = from, To = u.Position, Cost = cost });
+
+            int bleed = u.Statuses.StacksOf(StatusType.Bleed);
+            if (bleed > 0) ApplyDamage(u, Math.Min(bleed, cost), -1);
+            if (u.IsActive && State.Map.Get(u.Position) == TileType.Lava) u.Statuses.Apply(StatusType.Burn, 1, 2);
+            return CommandResult.Success;
+        }
+
+        internal CommandResult HandleAttack(AttackCommand c)
+        {
+            CommandResult v = ValidateActor(c, out Unit u, 1);
+            if (!v.Ok) return v;
+            Card card = u.Deck.FindInHand(c.CardInstanceId);
+            if (card == null || card.Def.Type != CardType.Strike) return CommandResult.Fail("need a Strike card");
+            Unit target = State.Find(c.TargetId);
+            if (target == null || !target.IsActive) return CommandResult.Fail("invalid target");
+            if (!State.AreHostile(u, target)) return CommandResult.Fail("target not hostile under these rules");
+            if (u.Position.Manhattan(target.Position) > u.AttackRange) return CommandResult.Fail("out of range");
+
+            u.Deck.Play(card.InstanceId);
+            u.ApRemaining--;
+            Bus.Publish(new CardPlayed { UnitId = u.Id, CardInstanceId = card.InstanceId, AsMovement = false });
+            DeclareAttack(u, target, card.Def.Pips, card.InstanceId);
+            // A bot defender may have countered and knocked the attacker out mid-turn.
+            if (State.Phase == MatchPhase.HunterTurn && !u.IsActive) FinishHunterTurn(u, false);
+            return CommandResult.Success;
+        }
+
+        /// <summary>Returns true if the match is now waiting for a human reaction.</summary>
+        private bool DeclareAttack(Unit attacker, Unit defender, int pips, int cardId)
+        {
+            bool needsHumanResponse = defender.IsHunter && defender.Deck != null && !defender.IsBot && !defender.Statuses.Has(StatusType.Stun);
+            State.Pending = new PendingAttack { AttackerId = attacker.Id, DefenderId = defender.Id, StrikePips = pips, StrikeCardInstanceId = cardId };
+            Bus.Publish(new AttackDeclared { AttackerId = attacker.Id, DefenderId = defender.Id, StrikePips = pips, AwaitingResponse = needsHumanResponse });
+
+            if (needsHumanResponse)
+            {
+                State.Phase = MatchPhase.AwaitingReaction;
+                return true;
+            }
+
+            ResponseKind kind = ResponseKind.None;
+            int responsePips = 0;
+            if (!defender.IsHunter && defender.MonsterGuardPips > 0)
+            {
+                kind = ResponseKind.Guard;
+                responsePips = defender.MonsterGuardPips;
+            }
+            else if (defender.IsHunter && defender.IsBot && AutoPlayer != null && !defender.Statuses.Has(StatusType.Stun))
+            {
+                int cardIdResp = AutoPlayer.ChooseResponse(State, defender, State.Pending);
+                Card rc = cardIdResp >= 0 ? defender.Deck.FindInHand(cardIdResp) : null;
+                if (rc != null && rc.Def.IsReaction)
+                {
+                    defender.Deck.Play(rc.InstanceId);
+                    kind = CombatResolver.ResponseFor(rc.Def.Type);
+                    responsePips = rc.Def.Pips;
+                }
+            }
+            ResolvePending(kind, responsePips);
+            return false;
+        }
+
+        internal CommandResult HandleRespond(RespondCommand c)
+        {
+            if (State.Phase != MatchPhase.AwaitingReaction) return CommandResult.Fail("no pending attack");
+            if (State.Pending.DefenderId != c.ActorId) return CommandResult.Fail("not the defender");
+            Unit d = State.Find(c.ActorId);
+
+            ResponseKind kind = ResponseKind.None;
+            int pips = 0;
+            if (c.CardInstanceId >= 0)
+            {
+                Card card = d.Deck.FindInHand(c.CardInstanceId);
+                if (card == null || !card.Def.IsReaction) return CommandResult.Fail("need a Guard/Counter/Dash card");
+                d.Deck.Play(card.InstanceId);
+                kind = CombatResolver.ResponseFor(card.Def.Type);
+                pips = card.Def.Pips;
+            }
+            d.ConsecutiveTimeouts = c.TimedOut ? d.ConsecutiveTimeouts + 1 : 0;
+
+            bool wasWorldPhase = State.Find(State.Pending.AttackerId).Kind != UnitKind.Hunter;
+            ResolvePending(kind, pips);
+            if (State.Phase == MatchPhase.Ended) return CommandResult.Success;
+
+            if (wasWorldPhase)
+            {
+                State.Phase = MatchPhase.WorldPhase;
+                ContinueWorldPhase();
+            }
+            else
+            {
+                State.Phase = MatchPhase.HunterTurn;
+                Unit current = CurrentHunter;
+                if (!current.IsActive) FinishHunterTurn(current, false); // attacker died to a counter
+            }
+            return CommandResult.Success;
+        }
+
+        public AttackContext BuildContext(Unit attacker, Unit defender, int strikePips, ResponseKind response, int responsePips)
+        {
+            return new AttackContext
+            {
+                Attacker = attacker.Stats,
+                Defender = defender.Stats,
+                StrikePips = strikePips,
+                Response = response,
+                ResponsePips = responsePips,
+                AttackerOnHighGround = State.Map.Get(attacker.Position) == TileType.HighGround && State.Map.Get(defender.Position) != TileType.HighGround,
+                Flanking = CountHostilesAdjacent(defender, attacker) > 0,
+                DefenderMarked = defender.Statuses.Has(StatusType.Marked),
+                AttackerBlind = attacker.Statuses.Has(StatusType.Blind),
+                DefenderBurning = defender.Statuses.Has(StatusType.Burn),
+                DefenderGreedy = defender.Statuses.Has(StatusType.Greed)
+            };
+        }
+
+        private int CountHostilesAdjacent(Unit defender, Unit excluding)
+        {
+            int n = 0;
+            for (int i = 0; i < State.Units.Count; i++)
+            {
+                Unit o = State.Units[i];
+                if (o == excluding || o == defender || !o.IsActive) continue;
+                if (o.Position.Manhattan(defender.Position) == 1 && State.AreHostile(o, defender)) n++;
+            }
+            return n;
+        }
+
+        private void ResolvePending(ResponseKind kind, int responsePips)
+        {
+            PendingAttack p = State.Pending;
+            State.Pending = null;
+            Unit a = State.Find(p.AttackerId);
+            Unit d = State.Find(p.DefenderId);
+            AttackOutcome o = CombatResolver.Resolve(BuildContext(a, d, p.StrikePips, kind, responsePips));
+            Bus.Publish(new AttackResolved { AttackerId = a.Id, DefenderId = d.Id, Outcome = o });
+            if (o.DamageToDefender > 0) ApplyDamage(d, o.DamageToDefender, a.Id);
+            if (o.DamageToAttacker > 0) ApplyDamage(a, o.DamageToAttacker, d.Id);
+        }
+
+        /// <summary>Returns true if the unit was knocked out.</summary>
+        private bool ApplyDamage(Unit u, int amount, int sourceId)
+        {
+            int through = u.Statuses.AbsorbWithShield(amount);
+            u.Hp = Math.Max(0, u.Hp - through);
+            Bus.Publish(new UnitDamaged { UnitId = u.Id, Amount = through, HpAfter = u.Hp });
+            if (u.Hp > 0) return false;
+            KnockOut(u);
+            return true;
+        }
+
+        private void KnockOut(Unit u)
+        {
+            int dropped = u.Carried.Count;
+            if (dropped > 0)
+            {
+                if (!State.GroundLoot.TryGetValue(u.Position, out List<LootItem> pile))
+                    State.GroundLoot[u.Position] = pile = new List<LootItem>();
+                pile.AddRange(u.Carried);
+                u.Carried.Clear();
+            }
+            u.IsDown = true;
+            Bus.Publish(new UnitKnockedOut { UnitId = u.Id, LootDropped = dropped });
+            CheckVictory();
+        }
+
+        internal CommandResult HandleInteract(InteractCommand c)
+        {
+            CommandResult v = ValidateActor(c, out Unit u, 1);
+            if (!v.Ok) return v;
+
+            // 1) Bank at exit
+            if (State.Map.Get(u.Position) == TileType.Exit && u.Carried.Count > 0)
+            {
+                Bank(u);
+                u.ApRemaining--;
+                CheckVictory();
+                return CommandResult.Success;
+            }
+            // 2) Extract (co-op): standing on the exit with nothing left to bank
+            if (State.Map.Get(u.Position) == TileType.Exit && State.Rules.Victory == VictoryCondition.ClearAndEscape)
+            {
+                u.ApRemaining = 0;
+                u.IsExtracted = true;
+                if (!CheckVictory()) FinishHunterTurn(u, false);
+                return CommandResult.Success;
+            }
+            // 3) Pick up loot
+            if (State.GroundLoot.TryGetValue(u.Position, out List<LootItem> pile) && pile.Count > 0)
+            {
+                if (u.Carried.Count >= u.Stats.Carry) return CommandResult.Fail("bag full");
+                LootItem item = pile[pile.Count - 1];
+                pile.RemoveAt(pile.Count - 1);
+                if (pile.Count == 0) State.GroundLoot.Remove(u.Position);
+                u.Carried.Add(item);
+                u.ApRemaining--;
+                Bus.Publish(new LootPickedUp { UnitId = u.Id, ItemId = item.ItemId, IsRelic = item.IsRelic, IsEgg = item.IsEgg });
+                return CommandResult.Success;
+            }
+            // 4) Revive an adjacent downed ally
+            if (State.Rules.Knockout == KnockoutRule.TeammateRevive)
+            {
+                for (int i = 0; i < State.Units.Count; i++)
+                {
+                    Unit o = State.Units[i];
+                    if (!o.IsHunter || !o.IsDown || o.TeamId != u.TeamId) continue;
+                    if (o.Position.Manhattan(u.Position) > 1) continue;
+                    o.IsDown = false;
+                    o.Hp = Math.Max(1, o.Stats.MaxHp / 3);
+                    u.ApRemaining--;
+                    return CommandResult.Success;
+                }
+            }
+            return CommandResult.Fail("nothing to interact with");
+        }
+
+        private void Bank(Unit u)
+        {
+            int value = 0, relics = 0;
+            for (int i = 0; i < u.Carried.Count; i++)
+            {
+                value += u.Carried[i].Value;
+                if (u.Carried[i].IsRelic) relics++;
+            }
+            u.Carried.Clear();
+            int seat = Math.Max(0, u.PlayerIndex);
+            State.BankedValue[seat] += value;
+            State.BankedRelics[seat] += relics;
+            State.TeamBankedRelics += relics;
+            Bus.Publish(new LootBanked { UnitId = u.Id, PlayerIndex = u.PlayerIndex, Value = value, Relics = relics });
+        }
+
+        internal CommandResult HandleEndTurn(EndTurnCommand c)
+        {
+            CommandResult v = ValidateActor(c, out Unit u, 0);
+            if (!v.Ok) return v;
+            FinishHunterTurn(u, c.TimedOut);
+            return CommandResult.Success;
+        }
+
+        // ------------------------------------------------------------------ victory
+
+        private bool CheckVictory()
+        {
+            if (State.Phase == MatchPhase.Ended) return true;
+            RulesetConfig r = State.Rules;
+            bool dreadOver = r.DreadClock && State.Dread >= r.DreadMax;
+
+            switch (r.Victory)
+            {
+                case VictoryCondition.RelicRace:
+                    for (int s = 0; s < State.SeatOrder.Count; s++)
+                        if (State.BankedRelics[s] >= r.RelicTarget) return End(s, false, "relic target reached");
+                    if (dreadOver) return End(HighestBankedSeat(), false, "vault collapsed: most loot wins");
+                    break;
+
+                case VictoryCondition.HighestBankedValue:
+                    if (dreadOver) return End(HighestBankedSeat(), false, "vault collapsed");
+                    break;
+
+                case VictoryCondition.ClearAndEscape:
+                {
+                    bool anyUp = false, allOut = true;
+                    foreach (int id in State.SeatOrder)
+                    {
+                        Unit h = State.Find(id);
+                        if (!h.IsDown || h.IsExtracted) anyUp = true;
+                        if (!h.IsExtracted && !h.IsDown) allOut = false;
+                    }
+                    if (!anyUp) return End(-1, false, "party wiped");
+                    if (allOut && State.TeamBankedRelics >= State.RelicsOnMap) return End(-1, true, "all relics recovered");
+                    if (allOut) return End(-1, false, "escaped without every relic");
+                    if (dreadOver) return End(-1, false, "vault collapsed");
+                    break;
+                }
+
+                case VictoryCondition.StoryObjective:
+                {
+                    bool? result = StoryObjective?.Invoke(State);
+                    if (result.HasValue) return End(-1, result.Value, result.Value ? "objective complete" : "objective failed");
+                    if (dreadOver) return End(-1, false, "vault collapsed");
+                    break;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Most banked value; ties broken by value still carried; a full tie is a draw (-1). Never favours a seat.</summary>
+        private int HighestBankedSeat()
+        {
+            int best = -1;
+            bool tied = false;
+            for (int s = 0; s < State.SeatOrder.Count; s++)
+            {
+                if (best < 0) { best = s; continue; }
+                int cmp = CompareSeats(s, best);
+                if (cmp > 0) { best = s; tied = false; }
+                else if (cmp == 0) tied = true;
+            }
+            return tied ? -1 : best;
+        }
+
+        private int CompareSeats(int a, int b)
+        {
+            int c = State.BankedValue[a].CompareTo(State.BankedValue[b]);
+            if (c != 0) return c;
+            return State.Find(State.SeatOrder[a]).CarriedValue.CompareTo(State.Find(State.SeatOrder[b]).CarriedValue);
+        }
+
+        private bool End(int winningSeat, bool teamWon, string reason)
+        {
+            State.Phase = MatchPhase.Ended;
+            Bus.Publish(new MatchEnded { WinningPlayer = winningSeat, TeamWon = teamWon, Reason = reason });
+            return true;
+        }
+
+        private bool IsOccupiedIndex(int index)
+        {
+            GridPos p = State.Map.FromIndex(index);
+            return State.UnitAt(p) != null;
+        }
+    }
+}
