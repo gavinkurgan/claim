@@ -42,6 +42,15 @@ namespace Vaultbreakers.Core.Match
         public IAutoPlayer AutoPlayer { get; set; }
         public IMonsterBrain MonsterBrain { get; set; }
 
+        /// <summary>Stats for overtime Pursuers (content can override; defaults are deliberately brutal).</summary>
+        public Func<MonsterSetup> PursuerFactory { get; set; } = DefaultPursuer;
+
+        public static MonsterSetup DefaultPursuer() => new MonsterSetup
+        {
+            DefinitionId = "pursuer", Kind = UnitKind.Boss, BrainId = AI.MonsterBrain.PursuerBrainId,
+            Stats = new Stats { MaxHp = 30, Attack = 4, Defense = 1 }, Move = 6, AttackRange = 1, GuardPips = 2, AttacksPerWorldPhase = 2
+        };
+
         /// <summary>Optional Saga/quest objective hook: return true = team won, false = team lost, null = keep playing.</summary>
         public Func<MatchState, bool?> StoryObjective { get; set; }
 
@@ -167,7 +176,7 @@ namespace Vaultbreakers.Core.Match
 
             // Grab & Hold: every rival has had a turn since you started holding, and you still hold → win before acting.
             // (Seat rotation can put you first right after going last, so "next turn" alone would skip rivals.)
-            if (State.Rules.Victory == VictoryCondition.RelicHold && u.CarriedRelics >= State.Rules.RelicTarget
+            if (State.Rules.Victory == VictoryCondition.RelicHold && u.CarriedRelics >= State.RelicTarget
                 && (u.HoldWitnessMask | (1 << u.PlayerIndex)) == AllSeatsMask)
             {
                 End(u.PlayerIndex, false, "relic target reached");
@@ -189,7 +198,7 @@ namespace Vaultbreakers.Core.Match
             foreach (int id in State.SeatOrder)
             {
                 Unit h = State.Find(id);
-                if (h != seat && h.CarriedRelics >= State.Rules.RelicTarget) h.HoldWitnessMask |= 1 << seat.PlayerIndex;
+                if (h != seat && h.CarriedRelics >= State.RelicTarget) h.HoldWitnessMask |= 1 << seat.PlayerIndex;
             }
         }
 
@@ -230,40 +239,76 @@ namespace Vaultbreakers.Core.Match
         {
             State.Phase = MatchPhase.WorldPhase;
             State.WorldCursor = 0;
+            State.WorldAttacksLeft = 0;
+            State.WorldActing = false;
             Bus.Publish(new WorldPhaseStarted { Round = State.Round });
             ContinueWorldPhase();
         }
 
+        /// <summary>
+        /// Resumable world phase: each monster decides, moves, then makes up to AttacksPerWorldPhase attacks. When an
+        /// attack needs a human reaction we return and resume from (WorldCursor, WorldAttacksLeft) after the response.
+        /// </summary>
         private void ContinueWorldPhase()
         {
             while (State.WorldCursor < State.Units.Count)
             {
-                Unit m = State.Units[State.WorldCursor++];
-                if (m.IsHunter || !m.IsActive) continue;
-
-                StatusTickResult tick = m.Statuses.TickTurnStart();
-                if (tick.Damage > 0 && ApplyDamage(m, tick.Damage, -1)) continue;
-                if (m.Statuses.Has(StatusType.Stun) || MonsterBrain == null) continue;
-
-                MonsterDecision d = MonsterBrain.Decide(State, m);
-                if (d.MoveTo.HasValue && !m.Statuses.Has(StatusType.Root))
+                Unit m = State.Units[State.WorldCursor];
+                if (!State.WorldActing) // a monster that paused for a reaction resumes here; never restart it
                 {
-                    GridPos from = m.Position;
-                    m.Position = d.MoveTo.Value;
-                    Bus.Publish(new UnitMoved { UnitId = m.Id, From = from, To = m.Position, Cost = from.Manhattan(m.Position) });
+                    if (!StartMonsterAction(m)) { State.WorldCursor++; continue; }
+                    State.WorldActing = true;
                 }
-                if (d.AttackTargetId >= 0)
+                while (State.WorldAttacksLeft > 0)
                 {
-                    Unit target = State.Find(d.AttackTargetId);
-                    if (target != null && target.IsActive && target.Position.Manhattan(m.Position) <= m.AttackRange)
-                    {
-                        int pips = DrawWorldStrike(m);
-                        if (DeclareAttack(m, target, pips, -1)) return; // wait for the defender's reaction
-                        if (State.Phase == MatchPhase.Ended) return;
-                    }
+                    State.WorldAttacksLeft--;
+                    Unit target = PickWorldTarget(m);
+                    if (target == null) { State.WorldAttacksLeft = 0; break; }
+                    int pips = DrawWorldStrike(m);
+                    if (DeclareAttack(m, target, pips, -1)) return; // wait for the defender's reaction
+                    if (State.Phase == MatchPhase.Ended) return;
+                    if (!m.IsActive) { State.WorldAttacksLeft = 0; break; } // died to a counter
                 }
+                State.WorldActing = false;
+                State.WorldCursor++;
             }
             EndWorldPhase();
+        }
+
+        /// <summary>Tick, decide and move one monster. Returns false if it does nothing more this phase.</summary>
+        private bool StartMonsterAction(Unit m)
+        {
+            if (m.IsHunter || !m.IsActive) return false;
+            StatusTickResult tick = m.Statuses.TickTurnStart();
+            if (tick.Damage > 0 && ApplyDamage(m, tick.Damage, -1)) return false;
+            if (m.Statuses.Has(StatusType.Stun) || MonsterBrain == null) return false;
+
+            MonsterDecision d = MonsterBrain.Decide(State, m);
+            if (d.MoveTo.HasValue && !m.Statuses.Has(StatusType.Root))
+            {
+                GridPos from = m.Position;
+                m.Position = d.MoveTo.Value;
+                Bus.Publish(new UnitMoved { UnitId = m.Id, From = from, To = m.Position, Cost = from.Manhattan(m.Position) });
+            }
+            if (d.AttackTargetId < 0) return false;
+            State.WorldTargetId = d.AttackTargetId;
+            State.WorldAttacksLeft = Math.Max(1, m.AttacksPerWorldPhase);
+            return true;
+        }
+
+        /// <summary>The chosen target if still valid; otherwise (follow-up attacks) the best adjacent hunter, relic holders first.</summary>
+        private Unit PickWorldTarget(Unit m)
+        {
+            Unit t = State.Find(State.WorldTargetId);
+            if (t != null && t.IsActive && t.Position.Manhattan(m.Position) <= m.AttackRange) return t;
+            Unit best = null;
+            foreach (Unit o in State.Units)
+            {
+                if (!o.IsHunter || !o.IsActive || o.Position.Manhattan(m.Position) > m.AttackRange) continue;
+                if (best == null || o.CarriedRelics > best.CarriedRelics) best = o;
+            }
+            if (best != null) State.WorldTargetId = best.Id;
+            return best;
         }
 
         private int DrawWorldStrike(Unit monster)
@@ -282,11 +327,126 @@ namespace Vaultbreakers.Core.Match
                 State.Dread++;
                 bool wave = State.Rules.DreadWaveEvery > 0 && State.Dread % State.Rules.DreadWaveEvery == 0;
                 Bus.Publish(new DreadAdvanced { Dread = State.Dread, Max = State.Rules.DreadMax, WaveTriggered = wave });
+                if (State.Rules.TimeLimit == TimeLimitRule.Pursuers && State.Dread >= State.Rules.DreadMax) RunOvertime();
             }
             if (CheckVictory()) return;
             State.Round++;
             if (State.SeatOrder.Count > 0) State.StartSeatOffset = (State.StartSeatOffset + 1) % State.SeatOrder.Count;
             BeginRound();
+        }
+
+        // ------------------------------------------------------------------ overtime pursuers
+
+        /// <summary>True when the match's time limit has fully expired (collapse, or the end of overtime).</summary>
+        public bool TimeExpired
+        {
+            get
+            {
+                RulesetConfig r = State.Rules;
+                if (!r.DreadClock || State.Dread < r.DreadMax) return false;
+                if (r.TimeLimit == TimeLimitRule.Collapse) return true;
+                return State.PursuersReleased && State.Round - State.PursuersReleasedRound >= r.PursuerHardCapRounds;
+            }
+        }
+
+        private void RunOvertime()
+        {
+            RulesetConfig r = State.Rules;
+            int alive = 0;
+            foreach (Unit u in State.Units) if (u.IsPursuer && u.IsActive) alive++;
+
+            if (!State.PursuersReleased)
+            {
+                State.PursuersReleased = true;
+                State.PursuersReleasedRound = State.Round;
+                int count = r.PursuerCount > 0 ? r.PursuerCount : 1 + State.SeatOrder.Count / 3;
+                count = Math.Min(count, r.PursuerMax);
+                int spawned = 0;
+                for (int i = 0; i < count; i++) if (SpawnPursuer()) spawned++;
+                Bus.Publish(new PursuersReleased { Count = spawned, Round = State.Round });
+                return;
+            }
+            int since = State.Round - State.PursuersReleasedRound;
+            if (r.PursuerReinforceEvery > 0 && since > 0 && since % r.PursuerReinforceEvery == 0 && alive < r.PursuerMax && SpawnPursuer())
+                Bus.Publish(new PursuersReleased { Count = 1, Round = State.Round, Reinforcement = true });
+        }
+
+        /// <summary>Drops a pursuer 5–9 path tiles from the relic leader: in striking range next world phase, with one turn to react.</summary>
+        private bool SpawnPursuer()
+        {
+            Unit leader = RelicLeader();
+            GridPos? spot = null;
+            if (leader != null)
+            {
+                _moveField.Compute(State.Map, leader.Position, 10);
+                var candidates = new List<GridPos>();
+                for (int i = 0; i < State.Map.CellCount; i++)
+                {
+                    GridPos p = State.Map.FromIndex(i);
+                    int d = _moveField.DistanceTo(p);
+                    if (d >= 5 && d <= 9 && State.UnitAt(p) == null) candidates.Add(p);
+                }
+                if (candidates.Count > 0) spot = candidates[State.Rng.Range(0, candidates.Count)];
+            }
+            if (!spot.HasValue)
+            {
+                for (int i = 0; i < State.Map.CellCount && !spot.HasValue; i++)
+                    if (State.Map.Get(i) == TileType.Exit) spot = FindFreeNear(State.Map.FromIndex(i));
+            }
+            if (!spot.HasValue) return false;
+
+            MonsterSetup m = PursuerFactory();
+            Deck worldDeck = null;
+            int nextId = 0;
+            foreach (Unit u in State.Units)
+            {
+                nextId = Math.Max(nextId, u.Id);
+                if (!u.IsHunter && u.Deck != null) worldDeck = u.Deck;
+            }
+            State.Units.Add(new Unit
+            {
+                Id = nextId + 1, DefinitionId = m.DefinitionId, Kind = m.Kind, TeamId = 0, IsPursuer = true,
+                Position = spot.Value, SpawnPosition = spot.Value, Stats = m.Stats, Hp = m.Stats.MaxHp,
+                MonsterMove = m.Move, AttackRange = m.AttackRange, MonsterGuardPips = m.GuardPips, BrainId = m.BrainId,
+                AttacksPerWorldPhase = m.AttacksPerWorldPhase, Deck = worldDeck
+            });
+            State.PursuersSpawned++;
+            return true;
+        }
+
+        /// <summary>Random pick among the 5 empty floor tiles farthest (by path) from every active hunter.</summary>
+        private GridPos FarthestFromHunters()
+        {
+            var sources = new List<GridPos>();
+            foreach (int id in State.SeatOrder) { Unit h = State.Find(id); if (h.IsActive) sources.Add(h.Position); }
+            _moveField.Compute(State.Map, sources);
+            var best = new List<KeyValuePair<int, GridPos>>();
+            for (int i = 0; i < State.Map.CellCount; i++)
+            {
+                GridPos p = State.Map.FromIndex(i);
+                int d = _moveField.DistanceTo(p);
+                if (d == DistanceField.Unreached || State.Map.Get(i) != TileType.Floor || State.UnitAt(p) != null || State.GroundLoot.ContainsKey(p)) continue;
+                best.Add(new KeyValuePair<int, GridPos>(d, p));
+            }
+            if (best.Count == 0) return State.Find(State.SeatOrder[0]).SpawnPosition;
+            best.Sort((a, b) => b.Key != a.Key ? b.Key.CompareTo(a.Key) : a.Value.GetHashCode().CompareTo(b.Value.GetHashCode()));
+            return best[State.Rng.Range(0, Math.Min(5, best.Count))].Value;
+        }
+
+        /// <summary>Hunter holding the most relics (ties → most carried value); null if nobody holds one.</summary>
+        public Unit RelicLeader()
+        {
+            Unit best = null;
+            foreach (int id in State.SeatOrder)
+            {
+                Unit h = State.Find(id);
+                if (!h.IsActive || h.CarriedRelics == 0) continue;
+                if (best == null || h.CarriedRelics > best.CarriedRelics ||
+                    (h.CarriedRelics == best.CarriedRelics && h.CarriedValue > best.CarriedValue)) best = h;
+            }
+            if (best != null) return best;
+            foreach (int id in State.SeatOrder) { Unit h = State.Find(id); if (h.IsActive) return h; }
+            return null;
         }
 
         // ------------------------------------------------------------------ command handlers
@@ -479,12 +639,32 @@ namespace Vaultbreakers.Core.Match
             u.Hp = Math.Max(0, u.Hp - through);
             Bus.Publish(new UnitDamaged { UnitId = u.Id, Amount = through, HpAfter = u.Hp });
             if (u.Hp > 0) return false;
-            KnockOut(u);
+            KnockOut(u, sourceId);
             return true;
         }
 
-        private void KnockOut(Unit u)
+        private void KnockOut(Unit u, int sourceId = -1)
         {
+            // A pursuer that knocks out a hunter CAPTURES their relics and the vault re-hides them as far from every
+            // hunter as possible: the leader is punished, but relics never leave the game (no stalemates).
+            Unit killer = sourceId >= 0 ? State.Find(sourceId) : null;
+            if (killer != null && killer.IsPursuer && killer.IsActive && u.IsHunter && u.CarriedRelics > 0)
+            {
+                int captured = 0;
+                for (int i = u.Carried.Count - 1; i >= 0; i--)
+                {
+                    if (!u.Carried[i].IsRelic) continue;
+                    LootItem relic = u.Carried[i];
+                    u.Carried.RemoveAt(i);
+                    GridPos spot = FarthestFromHunters();
+                    if (!State.GroundLoot.TryGetValue(spot, out List<LootItem> hidePile))
+                        State.GroundLoot[spot] = hidePile = new List<LootItem>();
+                    hidePile.Add(relic);
+                    Bus.Publish(new RelicReburied { Position = spot });
+                    captured++;
+                }
+                Bus.Publish(new RelicsCaptured { PursuerId = killer.Id, VictimId = u.Id, Count = captured });
+            }
             int dropped = u.Carried.Count;
             if (dropped > 0)
             {
@@ -505,7 +685,7 @@ namespace Vaultbreakers.Core.Match
 
             // 1) Heist extraction / bank at exit
             if (State.Rules.Victory == VictoryCondition.RelicHeist && State.Map.Get(u.Position) == TileType.Exit
-                && u.CarriedRelics >= State.Rules.RelicTarget)
+                && u.CarriedRelics >= State.RelicTarget)
             {
                 u.ApRemaining--;
                 Bank(u);
@@ -575,7 +755,7 @@ namespace Vaultbreakers.Core.Match
         private void Bank(Unit u)
         {
             // Heist: relics only leave your bag by winning (extraction); everything else banks normally.
-            bool keepRelics = State.Rules.Victory == VictoryCondition.RelicHeist && u.CarriedRelics < State.Rules.RelicTarget;
+            bool keepRelics = State.Rules.Victory == VictoryCondition.RelicHeist && u.CarriedRelics < State.RelicTarget;
             int value = 0, relics = 0;
             for (int i = u.Carried.Count - 1; i >= 0; i--)
             {
@@ -639,13 +819,13 @@ namespace Vaultbreakers.Core.Match
         {
             if (State.Phase == MatchPhase.Ended) return true;
             RulesetConfig r = State.Rules;
-            bool dreadOver = r.DreadClock && State.Dread >= r.DreadMax;
+            bool dreadOver = TimeExpired;
 
             if (r.Victory == VictoryCondition.RelicHeist || r.Victory == VictoryCondition.RelicHold)
                 foreach (int id in State.SeatOrder)
                 {
                     Unit h = State.Find(id);
-                    if (h.IsActive && h.CarriedRelics >= r.RelicTarget)
+                    if (h.IsActive && h.CarriedRelics >= State.RelicTarget)
                     {
                         if (!h.Statuses.Has(StatusType.Marked)) h.HoldWitnessMask = 0; // a new hold starts now
                         h.Statuses.Apply(StatusType.Marked, 1, 99);
@@ -661,13 +841,13 @@ namespace Vaultbreakers.Core.Match
             {
                 case VictoryCondition.RelicEscape:
                     for (int s = 0; s < State.SeatOrder.Count; s++)
-                        if (State.BankedRelics[s] >= r.RelicTarget) return End(s, false, "relic target reached");
+                        if (State.BankedRelics[s] >= State.RelicTarget) return End(s, false, "relic target reached");
                     if (dreadOver) return End(HighestBankedSeat(), false, "vault collapsed: most loot wins");
                     break;
 
                 case VictoryCondition.RelicGrab:
                     for (int s = 0; s < State.SeatOrder.Count; s++)
-                        if (State.Find(State.SeatOrder[s]).CarriedRelics >= r.RelicTarget) return End(s, false, "relic target reached");
+                        if (State.Find(State.SeatOrder[s]).CarriedRelics >= State.RelicTarget) return End(s, false, "relic target reached");
                     if (dreadOver) return End(HighestBankedSeat(), false, "vault collapsed: most loot wins");
                     break;
 

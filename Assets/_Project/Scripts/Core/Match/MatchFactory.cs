@@ -30,6 +30,7 @@ namespace Vaultbreakers.Core.Match
         public int GuardPips;
         public string BrainId;
         public UnitKind Kind = UnitKind.Monster;
+        public int AttacksPerWorldPhase = 1;
     }
 
     /// <summary>Turns a generated dungeon + lobby choices into a ready-to-start MatchState. Pure, deterministic.</summary>
@@ -77,7 +78,7 @@ namespace Vaultbreakers.Core.Match
                     Id = nextId++, DefinitionId = m.DefinitionId, Kind = m.Kind, TeamId = 0,
                     Position = sp.Position, SpawnPosition = sp.Position, Stats = m.Stats, Hp = m.Stats.MaxHp,
                     MonsterMove = m.Move, AttackRange = m.AttackRange, MonsterGuardPips = m.GuardPips,
-                    BrainId = m.BrainId, Deck = sharedWorldDeck
+                    BrainId = m.BrainId, AttacksPerWorldPhase = m.AttacksPerWorldPhase, Deck = sharedWorldDeck
                 });
             }
 

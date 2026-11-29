@@ -17,6 +17,7 @@ Unity 6 LTS · C# · URP · Windows (Steam) first, Nintendo Switch second.
 | [05 Procedural Generation](docs/05_Procedural_Generation.md) | Dungeon pipeline + fairness pass, treasure, spawning, event deck, difficulty, Omens |
 | [06 Production Plan](docs/06_Production_Plan.md) | MVP → Vertical Slice → Early Access → 1.0 roadmaps, task breakdowns, MoSCoW, risks |
 | [07 Art Direction](docs/07_Art_Direction.md) | Pipeline, character/environment/UI style, animation lists, optimization, polygon budgets |
+| [09 Overtime Pursuers & Bot Players](docs/09_Overtime_Pursuers_and_Bots.md) | Time-limit options (collapse vs relic-hunting Pursuers + sudden death), lobby bots with difficulty, simulation results |
 | [08 Rivalry End-Condition Evaluation](docs/08_Rivalry_End_Condition_Evaluation.md) | Grab vs Grab & Escape vs Heist vs **Grab & Hold** across 2,400 simulated matches; decision, bugs found, Delver tuning |
 
 ## What's implemented
@@ -34,11 +35,13 @@ registry, save/platform/Addressables services);
 
 ## Run the tests (no Unity needed)
 ```bash
-dotnet test Tests.DotNet                       # 35 tests, ~1 s
+dotnet test Tests.DotNet                       # 42 tests, ~1 s
 dotnet test Tests.DotNet --filter "FullyQualifiedName~BalanceSimulation" --logger "console;verbosity=detailed"
                                                # 300 all-bot matches of the default Relic Race
 dotnet test Tests.DotNet --filter "FullyQualifiedName~RivalryEvaluation" --logger "console;verbosity=detailed"
                                                # 2,400 matches: Rivalry end-condition comparison + Delver tuning
+dotnet test Tests.DotNet --filter "FullyQualifiedName~OvertimeEvaluation" --logger "console;verbosity=detailed"
+                                               # collapse vs overtime Pursuers at 3–6 players + bot difficulty ordering
 ```
 The same test files run in Unity's Test Runner (EditMode).
 

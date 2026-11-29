@@ -18,7 +18,7 @@ presets are `RulesetDefinition` ScriptableObjects. Adding a mode = authoring an 
 | Knockout | Spill loot, respawn at start next round (costs that turn) | Downed; ally revives (1 AP, adjacent) | Downed; may gain a **Scar** |
 | Decks | Standard + Level Sync | Open | Open |
 | Persistence | Rewards only | Rewards only | Party, scars, story flags, chapter, stash |
-| Dread clock | 20 rounds (Relic Race) | 20 | 18 + chapter |
+| Dread clock | 20 rounds, then **overtime Pursuers + sudden death** (default; [doc 09](09_Overtime_Pursuers_and_Bots.md)) | 20, collapse | 18 + chapter, collapse |
 | Boss role | Third party; targets the score leader | Main objective | Story set piece |
 | HUD | Scoreboard strip (banked / carried per seat) | Shared team bar + relic checklist | Chapter objective tracker + party bar |
 | Music | Driving percussion | Warm adventurous | Leitmotif per act |
@@ -80,6 +80,8 @@ boss loot. Uses existing rules: switch `PvpAttacks`/`AllowSteal` on at a story t
         ▼ pick family → preset list (Relic Race / Bounty / …) → LOBBY
 ┌──────────────────────────── LOBBY ────────────────────────────────┐
 │ Seats 1–6: [press any button to join] [add bot ▸ Easy/Normal/Hard]│
+│ [Fill with bots]   Rivalry needs 3+ hunters (bots count)           │
+│ Time limit: [Pursuers + sudden death | Pursuers | Vault collapse]  │
 │ Hunter + deck (Power Rating 62) per seat                          │
 │ Mutators: Timer [Off|Relaxed|Standard|Blitz|Chess] · Decks [Sealed│
 │ |Standard] · Dread [Short|Normal|Long] · Secret Bounties [on/off] │

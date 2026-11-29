@@ -30,6 +30,14 @@ namespace Vaultbreakers.Core.Modes
         Eliminated          // hardcore mutator
     }
 
+    /// <summary>What happens when the Dread clock runs out.</summary>
+    public enum TimeLimitRule : byte
+    {
+        Collapse,  // the vault collapses: match ends, ranked by relics held / loot
+        Pursuers   // overtime: unstoppable-feeling Pursuers drop in, hunt the relic leader and capture relics;
+                   // a hard cap still collapses the vault so matches always end
+    }
+
     public enum DeckFormat : byte { Sealed, Standard, Open }
 
     public enum TimeoutPolicy : byte
@@ -76,6 +84,12 @@ namespace Vaultbreakers.Core.Modes
         public bool DreadClock = true;
         public int DreadMax = 16;       // world phases until the vault collapses
         public int DreadWaveEvery = 4;  // escalation step
+        public TimeLimitRule TimeLimit = TimeLimitRule.Collapse;
+        public int PursuerCount = 0;              // pursuers in the first drop; 0 = auto (1 + players / 3)
+        public int PursuerReinforceEvery = 3;     // rounds between extra drops while overtime lasts
+        public int PursuerMax = 3;                // most pursuers alive at once
+        public int PursuerHardCapRounds = 6;      // overtime length before the vault collapses anyway
+        public bool OvertimeSuddenDeath = true;   // in overtime the relic target drops to 1 (every holder is Marked and hunted)
         public int HandSize = 5;
         public bool PersistentCampaign = false;
         public int DifficultyTier = 1;
@@ -88,7 +102,12 @@ namespace Vaultbreakers.Core.Modes
         /// Default Rivalry preset "Relic Race" = Grab & Hold: hold 2 of the 3 relics at the start of your turn to win.
         /// Chosen over Grab & Escape after the RivalryEvaluation simulations (docs/08).
         /// </summary>
-        public static RulesetConfig RelicRace() => RelicHold();
+        public static RulesetConfig RelicRace()
+        {
+            RulesetConfig r = RelicHold();
+            r.TimeLimit = TimeLimitRule.Pursuers; // overtime pursuers + sudden death (docs/09)
+            return r;
+        }
 
         /// <summary>Evaluated (rejected as default): first to BANK 2 relics at the exit. Kept as a lobby option.</summary>
         public static RulesetConfig GrabAndEscape() => new RulesetConfig

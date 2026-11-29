@@ -207,7 +207,8 @@ namespace Vaultbreakers.Data
     {
         public Sprite icon;
         public Color accent = Color.white;
-        [Range(1, 6)] public int minPlayers = 1;
+        [Tooltip("Rivalry presets: 3 (bots count). Co-op: 1.")]
+        [Range(1, 6)] public int minPlayers = 3;
         [Range(1, 6)] public int maxPlayers = 6;
         public string[] lobbyTags = { "Competitive", "PvP" };
         public RulesetConfig config = new RulesetConfig();

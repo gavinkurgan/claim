@@ -92,13 +92,17 @@ namespace Vaultbreakers.Tests
         public static LootItem ChestLoot(ChestPoint c) => new LootItem { ItemId = "treasure_t" + c.Tier, Value = 15 * c.Tier };
 
         /// <summary>Classes rotate with the match index so class and seat effects aren't confounded.</summary>
-        public static MatchController BuildBotMatch(RulesetConfig rules, int players, ulong seed, int matchIndex)
+        public static MatchController BuildBotMatch(RulesetConfig rules, int players, ulong seed, int matchIndex,
+            BotDifficulty[] seatDifficulty = null)
         {
             DungeonResult d = new DungeonGenerator().Generate(seed, DungeonSettings.ForPlayers(players));
             var hunters = new List<HunterSetup>();
             for (int p = 0; p < players; p++) hunters.Add(Hunter(Classes[(p + matchIndex) % Classes.Length]));
             MatchState s = MatchFactory.Build(d, rules, hunters, seed, Monster, WorldDeck(), ChestLoot);
-            return new MatchController(s, new EventBus()) { AutoPlayer = new HunterBot(), MonsterBrain = new MonsterBrain() };
+            var bots = new SeatAutoPlayer(players, new HunterBot());
+            for (int p = 0; p < players; p++)
+                bots.Set(p, new HunterBot(seatDifficulty != null ? seatDifficulty[p] : BotDifficulty.Normal, seed * 31UL + (ulong)p));
+            return new MatchController(s, new EventBus()) { AutoPlayer = bots, MonsterBrain = new MonsterBrain() };
         }
 
         public static void RunToEnd(MatchController m, int safety = 6000)
@@ -125,14 +129,27 @@ namespace Vaultbreakers.Tests
         public int FirstRelicRound = -1;
         public int MonsterAttacksByHunters;
         public int RelicsBanked;
+        public int PursuerReleaseRound = -1;
+        public int RelicsCaptured;
+        public int PursuerKOs;
+        public int HunterKOsByPursuers;
+        public bool DecidedInOvertime;
 
         private readonly MatchState _s;
         private int _leader = -1;
+        private int _lastAttacker = -1;
 
         public MatchMetrics(MatchController m)
         {
             _s = m.State;
-            m.Bus.Subscribe<MatchEnded>(e => { Winner = e.WinningPlayer; Reason = e.Reason; Rounds = _s.Round; });
+            m.Bus.Subscribe<MatchEnded>(e =>
+            {
+                Winner = e.WinningPlayer; Reason = e.Reason; Rounds = _s.Round;
+                DecidedInOvertime = PursuerReleaseRound > 0 && e.Reason == "relic target reached";
+            });
+            m.Bus.Subscribe<PursuersReleased>(e => { if (!e.Reinforcement) PursuerReleaseRound = e.Round; });
+            m.Bus.Subscribe<RelicsCaptured>(e => { RelicsCaptured += e.Count; UpdateLeader(); });
+            m.Bus.Subscribe<AttackResolved>(e => _lastAttacker = e.AttackerId);
             m.Bus.Subscribe<LootPickedUp>(e =>
             {
                 if (!e.IsRelic) return;
@@ -150,6 +167,8 @@ namespace Vaultbreakers.Tests
             m.Bus.Subscribe<UnitKnockedOut>(e =>
             {
                 Unit u = _s.Find(e.UnitId);
+                if (u.IsPursuer) PursuerKOs++;
+                if (u.IsHunter && _lastAttacker >= 0 && _s.Find(_lastAttacker) is Unit k && k.IsPursuer) HunterKOsByPursuers++;
                 if (!u.IsHunter || e.LootDropped == 0) return;
                 if (_s.GroundLoot.TryGetValue(u.Position, out List<LootItem> pile) && pile.Exists(i => i.IsRelic)) RelicCarrierKOs++;
                 UpdateLeader();

@@ -15,7 +15,7 @@ namespace Vaultbreakers.Tests
     public class RivalryRulesTests
     {
         /// <summary>1-row corridor, 10 tiles, exit at x=9. Seat 0 = Vanguard at x=1, seat 1 = Delver at x=2. No monsters.</summary>
-        private static MatchController TinyMatch(RulesetConfig rules)
+        internal static MatchController TinyMatch(RulesetConfig rules)
         {
             var map = new GridMap(10, 1);
             for (int x = 0; x < 10; x++) map.Set(new GridPos(x, 0), TileType.Floor);

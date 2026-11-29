@@ -18,6 +18,9 @@ is kept as an experimental preset.
 | **Heist** | Hold 2 relics, then reach the exit with both (no banking one at a time); Marked while holding 2 | `RelicHeist` |
 | **Grab & Hold** ✅ | Hold 2 relics at the start of your turn after every rival has had a turn since you got them; Marked while holding | `RelicHold` (`RulesetConfig.RelicRace()`) |
 
+*Update: the default time limit is now overtime Pursuers with sudden death, which cut clock endings from ~36% to ~3%. See
+[doc 09](09_Overtime_Pursuers_and_Bots.md). The tables below were measured with plain collapse.*
+
 Shared for all: 3 relics per map, Dread clock 20 rounds (collapse → most relics held / most loot wins), PvP on,
 stealing on, KO spills loot and costs your next turn.
 

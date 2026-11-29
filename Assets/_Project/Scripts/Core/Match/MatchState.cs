@@ -35,12 +35,14 @@ namespace Vaultbreakers.Core.Match
         public int ApRemaining;
         public int AttackRange = 1;
         public int MonsterMove = 3;
-        public int MonsterGuardPips;  // monsters auto-guard with this value (0 = never)
+        public int MonsterGuardPips;
+        public int AttacksPerWorldPhase = 1;  // monsters auto-guard with this value (0 = never)
         public string BrainId;        // utility AI profile for monsters
         public bool IsDown;
         public bool IsExtracted;
         public int ConsecutiveTimeouts;
-        public int HoldWitnessMask;   // Grab & Hold: seats that have started a turn since this hunter began holding
+        public int HoldWitnessMask;
+        public bool IsPursuer;        // overtime hunter-killer: chases the relic leader, captures relics on KO   // Grab & Hold: seats that have started a turn since this hunter began holding
         public readonly StatusContainer Statuses = new StatusContainer();
         public readonly List<LootItem> Carried = new List<LootItem>(4);
         public readonly List<SkillDef> Skills = new List<SkillDef>(3);
@@ -89,7 +91,17 @@ namespace Vaultbreakers.Core.Match
         public MatchPhase Phase;
         public PendingAttack Pending;
         public int WorldCursor;
+        public int WorldAttacksLeft;  // remaining attacks of the monster at WorldCursor (resumes after a reaction)
+        public int WorldTargetId = -1;
+        public bool WorldActing;      // the monster at WorldCursor has already moved/decided this phase
         public int NextCardInstanceId = 1;
+        public bool PursuersReleased;
+        public int PursuersReleasedRound;
+        public int PursuersSpawned;
+
+        /// <summary>The relic target right now: the ruleset's, or 1 during sudden-death overtime.</summary>
+        public int RelicTarget => Rules.TimeLimit == TimeLimitRule.Pursuers && PursuersReleased && Rules.OvertimeSuddenDeath
+            ? 1 : Rules.RelicTarget;
 
         public Unit Find(int id)
         {

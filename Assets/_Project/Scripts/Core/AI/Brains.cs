@@ -6,6 +6,7 @@ using Vaultbreakers.Core.Commands;
 using Vaultbreakers.Core.Grid;
 using Vaultbreakers.Core.Match;
 using Vaultbreakers.Core.Modes;
+using Vaultbreakers.Core.Random;
 using Vaultbreakers.Core.Skills;
 
 namespace Vaultbreakers.Core.AI
@@ -43,7 +44,10 @@ namespace Vaultbreakers.Core.AI
             public float LootGreed = 0.3f;        // prefers hunters carrying loot (thief archetype → 1.0)
             public float FinisherInstinct = 0.5f; // prefers wounded targets
             public int AggroRange = 8;
+            public float RelicFocus = 0f;         // extra desirability per relic carried (pursuers: hunt the leader)
         }
+
+        public const string PursuerBrainId = "pursuer";
 
         private readonly Dictionary<string, Profile> _profiles = new Dictionary<string, Profile>();
         private readonly Profile _default = new Profile();
@@ -52,7 +56,15 @@ namespace Vaultbreakers.Core.AI
         private MatchState _state;
         private readonly Func<int, bool> _blocked;
 
-        public MonsterBrain() { _blocked = IsBlocked; }
+        public MonsterBrain()
+        {
+            _blocked = IsBlocked;
+            Register(PursuerBrainId, new Profile
+            {
+                AttackWeight = 2.0f, ApproachWeight = 1.5f, LootGreed = 0.5f, FinisherInstinct = 0.4f,
+                AggroRange = 999, RelicFocus = 2.0f
+            });
+        }
 
         public void Register(string brainId, Profile profile) => _profiles[brainId] = profile;
 
@@ -72,7 +84,7 @@ namespace Vaultbreakers.Core.AI
 
                 float hpFactor = 1f - (float)h.Hp / Math.Max(1, h.Stats.MaxHp);
                 float lootFactor = Math.Min(1f, h.Carried.Count / 3f);
-                float desirability = 0.4f + hpFactor * p.FinisherInstinct + lootFactor * p.LootGreed;
+                float desirability = 0.4f + hpFactor * p.FinisherInstinct + lootFactor * p.LootGreed + h.CarriedRelics * p.RelicFocus;
 
                 int dist = h.Position.Manhattan(m.Position);
                 if (dist <= m.AttackRange)
@@ -124,6 +136,32 @@ namespace Vaultbreakers.Core.AI
         private bool IsBlocked(int index) => _state.UnitAt(_state.Map.FromIndex(index)) != null;
     }
 
+    public enum BotDifficulty : byte
+    {
+        Easy,    // wanders 30% of turns, skips skills half the time, random reactions 40%
+        Normal,  // greedy objective play
+        Hard     // + avoids threats while carrying relics, focuses the Marked holder in Grab & Hold
+    }
+
+    /// <summary>Routes each seat to its own bot so a lobby can mix Easy/Normal/Hard bots (and autopilot seats).</summary>
+    public sealed class SeatAutoPlayer : IAutoPlayer
+    {
+        private readonly IAutoPlayer[] _bySeat;
+        private readonly IAutoPlayer _fallback;
+
+        public SeatAutoPlayer(int seats, IAutoPlayer fallback)
+        {
+            _bySeat = new IAutoPlayer[seats];
+            _fallback = fallback;
+        }
+
+        public void Set(int seat, IAutoPlayer player) => _bySeat[seat] = player;
+        private IAutoPlayer For(Unit u) => u.PlayerIndex >= 0 && u.PlayerIndex < _bySeat.Length && _bySeat[u.PlayerIndex] != null ? _bySeat[u.PlayerIndex] : _fallback;
+
+        public GameCommand ChooseTurnAction(MatchState state, Unit hunter) => For(hunter).ChooseTurnAction(state, hunter);
+        public int ChooseResponse(MatchState state, Unit defender, PendingAttack attack) => For(defender).ChooseResponse(state, defender, attack);
+    }
+
     /// <summary>
     /// Greedy hunter bot (no look-ahead: fast enough for Switch, good enough for seats, timeouts and autopilot).
     /// Mode-aware: in "Grab & Escape" a relic carrier runs for the exit; in "Grab" it keeps hunting relics or flees.
@@ -141,18 +179,34 @@ namespace Vaultbreakers.Core.AI
         private MatchState _state;
         private readonly Func<int, bool> _blocked;
 
-        public HunterBot() { _blocked = IsBlocked; }
+        private readonly BotDifficulty _difficulty;
+        private readonly GameRandom _rng;
+
+        /// <param name="seed">Bots have their own RNG stream so Easy-bot "mistakes" stay deterministic and replayable.</param>
+        public HunterBot(BotDifficulty difficulty = BotDifficulty.Normal, ulong seed = 1)
+        {
+            _blocked = IsBlocked;
+            _difficulty = difficulty;
+            _rng = new GameRandom(seed, 77);
+        }
+
+        public BotDifficulty Difficulty => _difficulty;
 
         public GameCommand ChooseTurnAction(MatchState s, Unit u)
         {
             _state = s;
             if (u.ApRemaining <= 0 || u.Deck == null) return new EndTurnCommand(u.Id);
+            if (_difficulty == BotDifficulty.Easy && _rng.Chance(0.3f))
+            {
+                GameCommand blunder = RandomMove(s, u);   // Easy: wander 30% of the time
+                if (blunder != null) return blunder;
+            }
             VictoryCondition v = s.Rules.Victory;
             bool heist = v == VictoryCondition.RelicHeist;
             bool mustBank = v == VictoryCondition.RelicEscape || v == VictoryCondition.RelicHeist
                             || v == VictoryCondition.HighestBankedValue || v == VictoryCondition.ClearAndEscape; // exit matters
             bool hasRelic = u.CarriedRelics > 0;
-            bool canWinNow = heist && u.CarriedRelics >= s.Rules.RelicTarget;
+            bool canWinNow = heist && u.CarriedRelics >= s.RelicTarget;
 
             TileType here = s.Map.Get(u.Position);
             if (here == TileType.Exit && (canWinNow || (mustBank && u.Carried.Count > (heist ? u.CarriedRelics : 0))))
@@ -161,11 +215,11 @@ namespace Vaultbreakers.Core.AI
                 && (u.Carried.Count < u.Stats.Carry || (PileHasRelic(herePile) && u.Carried.Count > u.CarriedRelics)))
                 return new InteractCommand(u.Id);
 
-            GameCommand skill = TrySkill(s, u, mustBank, hasRelic);
+            GameCommand skill = _difficulty == BotDifficulty.Easy && _rng.Chance(0.5f) ? null : TrySkill(s, u, mustBank, hasRelic);
             if (skill != null) return skill;
 
             // Grab & Hold: holding the target means surviving one round — run from rivals, brace with the rest.
-            if (v == VictoryCondition.RelicHold && u.CarriedRelics >= s.Rules.RelicTarget)
+            if (v == VictoryCondition.RelicHold && u.CarriedRelics >= s.RelicTarget)
                 return BestFleeMove(s, u) ?? (GameCommand)new EndTurnCommand(u.Id);
 
             // 1) Hit a relic carrier in reach — the only fight always worth taking.
@@ -177,7 +231,7 @@ namespace Vaultbreakers.Core.AI
             {
                 bool hasGoals = BuildGoals(s, u, mustBank, hasRelic);
                 GameCommand move = hasGoals ? BestGoalMove(s, u)
-                    : hasRelic && NearestHostileHunterDistance(s, u, u.Position) <= FleeTriggerDistance ? BestFleeMove(s, u) : null;
+                    : hasRelic && NearestThreatDistance(s, u, u.Position) <= FleeTriggerDistance ? BestFleeMove(s, u) : null;
                 if (move != null) return move;
             }
 
@@ -207,7 +261,7 @@ namespace Vaultbreakers.Core.AI
             }
 
             SkillDef smoke = Ready(u, SkillLibrary.SmokeBomb);
-            if (smoke != null && hasRelic && NearestHostileHunterDistance(s, u, u.Position) <= 1)
+            if (smoke != null && hasRelic && NearestThreatDistance(s, u, u.Position) <= 1)
             {
                 GridPos? dest;
                 if (WantsExit(s, u)) { BuildExitGoals(s); _toGoal.Compute(s.Map, _goals); dest = BestTileWithin(s, u, smoke.Range, flee: false); }
@@ -287,7 +341,12 @@ namespace Vaultbreakers.Core.AI
             }
             if (s.Rules.PvpAttacks)
                 foreach (Unit o in s.Units)
-                    if (o != u && o.IsActive && o.IsHunter && o.CarriedRelics > 0 && s.AreHostile(u, o)) _goals.Add(o.Position);
+                    if (o != u && o.IsActive && (o.IsHunter || o.IsPursuer) && o.CarriedRelics > 0 && s.AreHostile(u, o))
+                    {
+                        // Hard bots focus the Marked holder in Grab & Hold — the pile-on humans do naturally.
+                        if (_difficulty == BotDifficulty.Hard && HoldThreat(s) != null && o != HoldThreat(s)) continue;
+                        _goals.Add(o.Position);
+                    }
 
             if (_goals.Count == 0 && mustBank && u.Carried.Count > (heist ? u.CarriedRelics : 0)) BuildExitGoals(s); // nothing left to fight over: cash in
             return _goals.Count > 0;
@@ -307,10 +366,10 @@ namespace Vaultbreakers.Core.AI
             {
                 case VictoryCondition.RelicGrab:
                 case VictoryCondition.RelicHold: return false;
-                case VictoryCondition.RelicHeist: return carried >= s.Rules.RelicTarget;
+                case VictoryCondition.RelicHeist: return carried >= s.RelicTarget;
                 case VictoryCondition.RelicEscape:
                 {
-                    if (carried + s.BankedRelics[Math.Max(0, u.PlayerIndex)] >= s.Rules.RelicTarget) return true;
+                    if (carried + s.BankedRelics[Math.Max(0, u.PlayerIndex)] >= s.RelicTarget) return true;
                     if (u.Carried.Count > u.CarriedRelics && u.Carried.Count >= u.Stats.Carry) return true;
                     BuildExitGoals(s);
                     _toGoal.Compute(s.Map, _goals);
@@ -347,6 +406,7 @@ namespace Vaultbreakers.Core.AI
                 for (int r = 0; r < _reach.Count; r++)
                 {
                     int d = _toGoal.DistanceTo(_reach[r]);
+                    if (d != DistanceField.Unreached) d += DangerPenalty(s, u, _reach[r]);
                     // Better progress wins; on ties keep the lower card (save big cards for fights).
                     if (d < bestDist || (d == bestDist && chosen != null && c.Def.Pips < chosen.Def.Pips))
                     { chosen = c; dest = _reach[r]; bestDist = d; }
@@ -355,9 +415,17 @@ namespace Vaultbreakers.Core.AI
             return chosen != null && bestDist < currentDist ? new MoveCommand(u.Id, chosen.InstanceId, dest) : null;
         }
 
+        private GameCommand RandomMove(MatchState s, Unit u)
+        {
+            if (u.Deck.Hand.Count == 0 || u.Statuses.Has(StatusType.Root)) return null;
+            Card c = u.Deck.Hand[_rng.Range(0, u.Deck.Hand.Count)];
+            CollectReach(s, u, c);
+            return _reach.Count == 0 ? null : new MoveCommand(u.Id, c.InstanceId, _reach[_rng.Range(0, _reach.Count)]);
+        }
+
         private GameCommand BestFleeMove(MatchState s, Unit u)
         {
-            int current = NearestHostileHunterDistance(s, u, u.Position);
+            int current = NearestThreatDistance(s, u, u.Position);
             Card chosen = null;
             GridPos dest = u.Position;
             int best = current;
@@ -368,7 +436,7 @@ namespace Vaultbreakers.Core.AI
                 CollectReach(s, u, c);
                 for (int r = 0; r < _reach.Count; r++)
                 {
-                    int d = NearestHostileHunterDistance(s, u, _reach[r]);
+                    int d = NearestThreatDistance(s, u, _reach[r]);
                     if (d > best || (d == best && chosen != null && c.Def.Pips < chosen.Def.Pips)) { chosen = c; dest = _reach[r]; best = d; }
                 }
             }
@@ -383,7 +451,7 @@ namespace Vaultbreakers.Core.AI
             int bestScore = int.MinValue;
             foreach (GridPos p in _reach)
             {
-                int score = flee ? NearestHostileHunterDistance(s, u, p) : -_toGoal.DistanceTo(p);
+                int score = flee ? NearestThreatDistance(s, u, p) : -_toGoal.DistanceTo(p);
                 if (score > bestScore) { bestScore = score; best = p; }
             }
             return best;
@@ -396,12 +464,36 @@ namespace Vaultbreakers.Core.AI
             _fromSelf.CollectReachable(_reach);
         }
 
-        private static int NearestHostileHunterDistance(MatchState s, Unit u, GridPos from)
+        /// <summary>Distance to the nearest rival hunter or pursuer. Pursuers move 6, so they count as 3 tiles closer.</summary>
+        private static int NearestThreatDistance(MatchState s, Unit u, GridPos from)
         {
             int best = int.MaxValue;
             foreach (Unit o in s.Units)
-                if (o != u && o.IsActive && o.IsHunter && s.AreHostile(u, o)) best = Math.Min(best, o.Position.Manhattan(from));
+            {
+                if (o == u || !o.IsActive || !s.AreHostile(u, o)) continue;
+                if (o.IsHunter) best = Math.Min(best, o.Position.Manhattan(from));
+                else if (o.IsPursuer) best = Math.Min(best, Math.Max(0, o.Position.Manhattan(from) - 3));
+            }
             return best;
+        }
+
+        private static Unit HoldThreat(MatchState s)
+        {
+            if (s.Rules.Victory != VictoryCondition.RelicHold) return null;
+            foreach (int id in s.SeatOrder)
+            {
+                Unit h = s.Find(id);
+                if (h.IsActive && h.CarriedRelics >= s.RelicTarget) return h;
+            }
+            return null;
+        }
+
+        /// <summary>Hard bots avoid ending a move next to threats while carrying relics.</summary>
+        private int DangerPenalty(MatchState s, Unit u, GridPos p)
+        {
+            if (_difficulty != BotDifficulty.Hard || u.CarriedRelics == 0) return 0;
+            int d = NearestThreatDistance(s, u, p);
+            return d <= 1 ? 4 : d <= 3 ? 2 : 0;
         }
 
         private static int NearestHostileDistance(MatchState s, Unit u)
@@ -414,6 +506,12 @@ namespace Vaultbreakers.Core.AI
 
         public int ChooseResponse(MatchState s, Unit d, PendingAttack attack)
         {
+            if (_difficulty == BotDifficulty.Easy && _rng.Chance(0.4f))
+            {
+                IReadOnlyList<Card> h = d.Deck.Hand;
+                int pick = _rng.Range(-1, h.Count);              // -1 = take it
+                return pick >= 0 && h[pick].Def.IsReaction ? h[pick].InstanceId : -1;
+            }
             Unit a = s.Find(attack.AttackerId);
             var baseCtx = new AttackContext
             {

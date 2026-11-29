@@ -70,7 +70,24 @@ namespace Vaultbreakers.Runtime.Board
             for (int pips = 1; pips <= 6; pips++) { worldDeck.Add(new CardDef("world_" + pips, CardType.Strike, pips)); worldDeck.Add(new CardDef("world_" + pips, CardType.Strike, pips)); }
 
             MatchState state = MatchFactory.Build(dungeon, req.Rules, hunters, req.Seed ^ 0x5EEDUL, tier => MonsterFor(db, tier), worldDeck);
-            _match = new MatchController(state, new EventBus()) { AutoPlayer = new HunterBot(), MonsterBrain = new MonsterBrain() };
+            // One bot brain per seat: bot seats play at their lobby difficulty; human seats get a Normal bot that only
+            // acts for AutoPlay timeouts and autopilot.
+            var bots = new SeatAutoPlayer(seats, new HunterBot());
+            for (int i = 0; i < seats; i++)
+            {
+                BotDifficulty level = req.SeatIsBot[i] && req.SeatBotDifficulty != null ? req.SeatBotDifficulty[i] : BotDifficulty.Normal;
+                bots.Set(i, new HunterBot(level, req.Seed * 31UL + (ulong)i));
+            }
+            _match = new MatchController(state, new EventBus()) { AutoPlayer = bots, MonsterBrain = new MonsterBrain() };
+
+            // Content can override the overtime Pursuer with an EnemyDefinition whose id is "pursuer".
+            EnemyDefinition pursuer = db.Get<EnemyDefinition>("pursuer");
+            if (pursuer != null)
+                _match.PursuerFactory = () => new MonsterSetup
+                {
+                    DefinitionId = pursuer.Id, Kind = UnitKind.Boss, BrainId = MonsterBrain.PursuerBrainId, Stats = pursuer.stats,
+                    Move = pursuer.move, AttackRange = pursuer.attackRange, GuardPips = pursuer.guardPips, AttacksPerWorldPhase = 2
+                };
             _timer = new TurnTimer(req.Rules.Timer, seats);
             _timer.Expired += OnTimerExpired;
 

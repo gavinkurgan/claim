@@ -17,6 +17,7 @@ namespace Vaultbreakers.Runtime.Flow
         public int Depth = 1;
         public string[] SeatHunterIds;
         public bool[] SeatIsBot;
+        public Core.AI.BotDifficulty[] SeatBotDifficulty; // per bot seat; humans use Normal for autopilot/timeouts
     }
 
     /// <summary>

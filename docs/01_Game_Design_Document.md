@@ -68,7 +68,9 @@ about to jump you? Grab treasure, survive the monsters, and get out before the *
 ### Round structure
 1. **Hunter turns** in seat order. The first seat rotates every round (fairness in competitive play).
 2. **World phase:** monsters act (utility AI), hazards tick, events resolve, **Dread +1**. Every 4 Dread: an
-   escalation (wave spawn, elite promotion, a corridor collapses). At Dread max the vault collapses.
+   escalation (wave spawn, elite promotion, a corridor collapses; *designed, not yet implemented*). At Dread max, by
+   lobby option, either the vault collapses or **overtime Pursuers** drop in to hunt relic holders, with sudden death
+   (the Rivalry default; see [doc 09](09_Overtime_Pursuers_and_Bots.md)).
 
 ### A turn
 | Step | Rule |
