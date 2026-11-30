@@ -33,10 +33,10 @@ This implements the "speedy workarounds" from [doc 14 §2](14_Hidden_Commit_Batt
    **Build Prototype Scenes** creates and assigns a URP asset (`Assets/_Project/Settings/Rendering/VB_URP.asset`) if
    none is active, because newer Unity 6 releases deprecate the Built-in pipeline. Also available as
    **Vaultbreakers → Set Up URP**.
-   If the first open reports compile errors inside `Library/PackageCache/com.unity.inputsystem@…` or
-   `com.unity.addressables@…` (e.g. `TreeView is obsolete`, `GetInstanceID is obsolete`), those package versions
-   predate your editor: choose **Enter Safe Mode**, open **Window → Package Manager → In Project**, press **Update** on
-   Input System and Addressables, then exit Safe Mode and commit `Packages/manifest.json` + `packages-lock.json`.
+   `Packages/manifest.json` pins package versions checked against Unity 6000.6: Input System 1.20.1 and Addressables
+   2.10.3 use the new `TreeView<int>` / `GetEntityId` APIs under `UNITY_6000_x_OR_NEWER` guards. Older pins (Input
+   System 1.11, Addressables 2.3) fail to compile on 6000.6 with `TreeView is obsolete` / `GetInstanceID is obsolete`.
+   If that ever reappears after a pull, close Unity, delete the `Library/` folder and reopen.
 2. On first open, Unity resolves packages. If asked to **enable the new Input System backend**, say **Yes** (the editor restarts).
 3. Menu **Vaultbreakers → Build Prototype Scenes**. On the very first run it imports TextMeshPro essentials and asks you
    to run it again; do so.
