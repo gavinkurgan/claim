@@ -33,6 +33,10 @@ This implements the "speedy workarounds" from [doc 14 §2](14_Hidden_Commit_Batt
    **Build Prototype Scenes** creates and assigns a URP asset (`Assets/_Project/Settings/Rendering/VB_URP.asset`) if
    none is active, because newer Unity 6 releases deprecate the Built-in pipeline. Also available as
    **Vaultbreakers → Set Up URP**.
+   If the first open reports compile errors inside `Library/PackageCache/com.unity.inputsystem@…` or
+   `com.unity.addressables@…` (e.g. `TreeView is obsolete`, `GetInstanceID is obsolete`), those package versions
+   predate your editor: choose **Enter Safe Mode**, open **Window → Package Manager → In Project**, press **Update** on
+   Input System and Addressables, then exit Safe Mode and commit `Packages/manifest.json` + `packages-lock.json`.
 2. On first open, Unity resolves packages. If asked to **enable the new Input System backend**, say **Yes** (the editor restarts).
 3. Menu **Vaultbreakers → Build Prototype Scenes**. On the very first run it imports TextMeshPro essentials and asks you
    to run it again; do so.

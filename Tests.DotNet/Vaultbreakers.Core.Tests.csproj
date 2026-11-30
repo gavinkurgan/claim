@@ -1,6 +1,7 @@
 <!--
   Headless test harness for the engine-free simulation core.
-  Compiles Assets/_Project/Scripts/Core and Assets/_Project/Tests/EditMode directly (no Unity needed),
+  Builds Core and ArtGen as separate assemblies (as their Unity asmdefs do) and compiles Assets/_Project/Tests/EditMode
+  as "Vaultbreakers.Tests.EditMode" (no Unity needed),
   so CI and pre-commit checks run in seconds:   dotnet test Tests.DotNet
   LangVersion is pinned to 9.0 to match Unity's C# compiler: code that builds here builds in Unity.
 -->
@@ -13,11 +14,14 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>Vaultbreakers.Tests.EditMode</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Assets/_Project/Scripts/Core/**/*.cs" />
-    <Compile Include="../Assets/_Project/Scripts/ArtGen/**/*.cs" />
     <Compile Include="../Assets/_Project/Tests/EditMode/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="Assemblies/Core/Vaultbreakers.Core.csproj" />
+    <ProjectReference Include="Assemblies/ArtGen/Vaultbreakers.ArtGen.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
