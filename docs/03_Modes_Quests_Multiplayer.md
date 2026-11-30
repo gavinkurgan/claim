@@ -11,14 +11,14 @@ presets are `RulesetDefinition` ScriptableObjects. Adding a mode = authoring an 
 |---|---|---|---|
 | Pitch | "Every hunter for themselves." | "One team. One way out." | "A story that remembers." |
 | Colour / icon | Crimson · crossed blades | Teal · linked hands | Gold · open book |
-| Victory | First to bank N relics (Relic Race) · most value at collapse (Bounty) | Bank every relic **and** every living hunter extracts | Chapter objective (boss, escort, survive, purge…) |
+| Victory | Hold 2 of 3 relics through a full round of rival turns (Relic Race = *Grab & Hold*) · most value at collapse (Bounty) | Bank every relic **and** every living hunter extracts | Chapter objective (boss, escort, survive, purge…) |
 | PvP strikes | On | Off | Off |
 | Stealing | On (Pickpocket, KO spills) | Off | Off |
 | Loot | Individual scoreboard | Shared pool | Shared stash, persists |
 | Knockout | Spill loot, respawn at start next round (costs that turn) | Downed; ally revives (1 AP, adjacent) | Downed; may gain a **Scar** |
 | Decks | Standard + Level Sync | Open | Open |
 | Persistence | Rewards only | Rewards only | Party, scars, story flags, chapter, stash |
-| Dread clock | 20 rounds (Relic Race) | 20 | 18 + chapter |
+| Dread clock | 20 rounds, then **overtime Pursuers + sudden death** (default; [doc 09](09_Overtime_Pursuers_and_Bots.md)) | 20, collapse | 18 + chapter, collapse |
 | Boss role | Third party; targets the score leader | Main objective | Story set piece |
 | HUD | Scoreboard strip (banked / carried per seat) | Shared team bar + relic checklist | Chapter objective tracker + party bar |
 | Music | Driving percussion | Warm adventurous | Leitmotif per act |
@@ -26,10 +26,15 @@ presets are `RulesetDefinition` ScriptableObjects. Adding a mode = authoring an 
 ### 1.1 Rivalry presets
 | Preset | Rules | Length |
 |---|---|---|
-| **Relic Race** (default) | 3 relics on map, first to bank 2 wins; collapse → most banked value | 15–20 rounds |
+| **Relic Race** (default) — *Grab & Hold* | 3 relics on map. Holding 2 makes you **Marked**; still holding both when your turn starts, after every rival has had a turn, wins. Collapse → most relics held, then loot | 14–16 rounds |
+| **Grab & Escape** (option) | First to bank 2 relics at the exit | ~18 rounds, often clock-decided |
+| **Heist** (experimental, 2–3 players) | Hold 2, then walk them out of the exit; Marked while holding | 17–18 rounds, most interaction |
 | **Bounty** | Most banked value at collapse; KO a hunter → steal their **bounty token** (+value) | 14 rounds |
 | **Secret Bounties** (mutator) | Each player draws 2 hidden **Bounty cards** at start ("Bank an Ember item", "KO a relic carrier", "Open 3 chests") worth bonus points revealed at the end | +0 |
 | **King of the Vault** (post-EA) | Hold the throne tile; points per round | 12 rounds |
+
+Why Grab & Hold and not "first to grab" or "grab and escape": see the simulation study in
+[08_Rivalry_End_Condition_Evaluation.md](08_Rivalry_End_Condition_Evaluation.md).
 
 ### 1.2 Expedition presets
 | Preset | Objective |
@@ -75,6 +80,9 @@ boss loot. Uses existing rules: switch `PvpAttacks`/`AllowSteal` on at a story t
         ▼ pick family → preset list (Relic Race / Bounty / …) → LOBBY
 ┌──────────────────────────── LOBBY ────────────────────────────────┐
 │ Seats 1–6: [press any button to join] [add bot ▸ Easy/Normal/Hard]│
+│ [Fill with bots]   Rivalry needs 3+ hunters (bots count)           │
+│ Time limit: [Reclaimers + sudden death | Reclaimers | Vault collapse]│
+│ Dread waves: [On | Off]                                            │
 │ Hunter + deck (Power Rating 62) per seat                          │
 │ Mutators: Timer [Off|Relaxed|Standard|Blitz|Chess] · Decks [Sealed│
 │ |Standard] · Dread [Short|Normal|Long] · Secret Bounties [on/off] │
@@ -188,14 +196,15 @@ The sim never reads wall-clock time. Timeouts become **ordinary commands** (`End
 ### 5.1 Seats & controllers
 - Up to **6 seats**, each bound to one device (`Runtime/Input/LocalPlayerRegistry.cs`): keyboard+mouse, any gamepad,
   or one sideways Joy-Con. Press any button to join; bots fill seats.
-- **Pass-the-pad**: several seats can share a device (a curtain screen between turns hides the hand).
+- **One device per human seat. No pass-the-pad:** hidden-commit battles need each player's secret pick to stay
+  private, which is impossible when two players hold the same controller. The registry refuses to bind a device twice.
 - Input routing: gameplay input is accepted only from the device bound to the seat being awaited
   (`DeviceControlsSeat`). Menus accept any seated device.
 
 ### 5.2 Hidden hands on one screen (ranked)
 1. **Peek panels (default for Rivalry):** each seat's hand is face-down in their HUD corner; **hold a button to peek**.
    Honour system, zero friction with 6 players, preserves Counter bluffs.
-2. **Pass-the-pad curtain:** "Pass to Player 3 — press A when ready" between turns. Strict, slower.
+2. ~~Pass-the-pad curtain~~ — dropped (see 5.1).
 3. **Companion phone app** (hands on phones via local network): best UX, big scope — post-1.0 at the earliest.
 4. **Open hands:** simplest; default in Expedition/Saga (co-op benefits from shared information; table talk is the fun).
 

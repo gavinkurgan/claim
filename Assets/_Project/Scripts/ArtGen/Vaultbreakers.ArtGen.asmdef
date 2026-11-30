@@ -1,0 +1,10 @@
+{
+    "name": "Vaultbreakers.ArtGen",
+    "rootNamespace": "Vaultbreakers.ArtGen",
+    "references": [],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "autoReferenced": false,
+    "noEngineReferences": true
+}

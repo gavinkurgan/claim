@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Utilities;
+using Vaultbreakers.Core.AI;
 
 namespace Vaultbreakers.Runtime.Input
 {
@@ -13,7 +14,8 @@ namespace Vaultbreakers.Runtime.Input
     /// Why manual joining instead of PlayerInputManager's auto-join:
     ///  - turn-based: only the active seat (or the defender during a reaction) should be listened to;
     ///  - seats must survive controller disconnects (Switch Joy-Con detaching) and re-pair to the SAME seat;
-    ///  - a seat can be a bot, or a human sharing a device with another human (pass-the-pad mode).
+    ///  - a seat can be a bot. A device never controls more than one seat: no pass-the-pad, because hidden-commit
+    ///    battles (secret card picks) cannot stay private when two players hold the same controller.
     /// Input routing rule: gameplay actions are only accepted from the device(s) bound to the seat the
     /// match is Awaiting. Menu actions are accepted from any bound device.
     /// </summary>
@@ -27,7 +29,7 @@ namespace Vaultbreakers.Runtime.Input
             public int Index;
             public bool Occupied;
             public bool IsBot;
-            public bool SharedDevice;     // pass-the-pad: several seats on one device
+            public BotDifficulty Difficulty = BotDifficulty.Normal;
             public InputDevice Device;
             public string HunterId;
         }
@@ -78,31 +80,58 @@ namespace Vaultbreakers.Runtime.Input
             {
                 if (_seats[i].Occupied) continue;
                 _seats[i].Occupied = true;
+                _seats[i].IsBot = false;
                 _seats[i].Device = device;
                 SeatJoined?.Invoke(_seats[i]);
+                SeatChanged?.Invoke(_seats[i]);
                 return;
             }
         }
 
-        public void AddBot(int seat)
+        public event Action<Seat> SeatChanged;
+
+        public int OccupiedCount { get { int n = 0; foreach (Seat s in _seats) if (s.Occupied) n++; return n; } }
+        public int HumanCount { get { int n = 0; foreach (Seat s in _seats) if (s.Occupied && !s.IsBot) n++; return n; } }
+
+        public void AddBot(int seat, BotDifficulty difficulty = BotDifficulty.Normal)
         {
-            _seats[seat].Occupied = true;
-            _seats[seat].IsBot = true;
-            _seats[seat].Device = null;
+            Seat s = _seats[seat];
+            if (s.Occupied && !s.IsBot) return; // never replace a human
+            s.Occupied = true;
+            s.IsBot = true;
+            s.Difficulty = difficulty;
+            s.Device = null;
+            SeatChanged?.Invoke(s);
         }
 
-        /// <summary>Pass-the-pad: a new seat that reuses an already bound device (hidden-hand curtain is shown between turns).</summary>
-        public void AddSharedSeat(int seat, InputDevice device)
+        /// <summary>Easy → Normal → Hard → Easy.</summary>
+        public void CycleBotDifficulty(int seat)
         {
-            _seats[seat].Occupied = true;
-            _seats[seat].SharedDevice = true;
-            _seats[seat].Device = device;
+            Seat s = _seats[seat];
+            if (!s.IsBot) return;
+            s.Difficulty = (BotDifficulty)(((int)s.Difficulty + 1) % 3);
+            SeatChanged?.Invoke(s);
+        }
+
+        /// <summary>Frees a seat (bot or human). A removed human can rejoin with any button.</summary>
+        public void RemoveSeat(int seat)
+        {
+            Seat s = _seats[seat];
+            s.Occupied = false; s.IsBot = false; s.Device = null; s.HunterId = null;
+            SeatChanged?.Invoke(s);
+        }
+
+        /// <summary>Adds bots to empty seats until <paramref name="target"/> seats are filled.</summary>
+        public void FillWithBots(int target, BotDifficulty difficulty)
+        {
+            for (int i = 0; i < MaxSeats && OccupiedCount < target; i++)
+                if (!_seats[i].Occupied) AddBot(i, difficulty);
         }
 
         public Seat SeatOf(InputDevice device)
         {
             for (int i = 0; i < MaxSeats; i++)
-                if (_seats[i].Occupied && !_seats[i].SharedDevice && _seats[i].Device == device) return _seats[i];
+                if (_seats[i].Occupied && !_seats[i].IsBot && _seats[i].Device == device) return _seats[i];
             return null;
         }
 

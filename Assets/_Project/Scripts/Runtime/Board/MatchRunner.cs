@@ -3,6 +3,7 @@ using UnityEngine;
 using Vaultbreakers.Core.AI;
 using Vaultbreakers.Core.Cards;
 using Vaultbreakers.Core.Combat;
+using Vaultbreakers.Core.Content;
 using Vaultbreakers.Core.Commands;
 using Vaultbreakers.Core.Events;
 using Vaultbreakers.Core.Match;
@@ -34,6 +35,13 @@ namespace Vaultbreakers.Runtime.Board
         private AwaitingInput _lastAwaiting;
 
         public MatchController Match => _match;
+        public BoardView Board => board;
+        public Vaultbreakers.Runtime.Input.LocalPlayerRegistry Players => _flow.Services.Players;
+
+        /// <summary>Raised when the game starts waiting on a different seat/decision (hand & reaction UIs rebuild on this).</summary>
+        public event System.Action<AwaitingInput> DecisionChanged;
+        /// <summary>Raised after every accepted command (hand contents/AP may have changed).</summary>
+        public event System.Action StateChanged;
 
         private void Awake()
         {
@@ -53,16 +61,38 @@ namespace Vaultbreakers.Runtime.Board
             {
                 // MVP: class starter decks. Later: the hunter save's custom deck + equipment/familiar cards.
                 ClassDefinition cls = db.Get<ClassDefinition>(req.SeatHunterIds[i]) ?? db.classes[0];
-                var h = new HunterSetup { DefinitionId = cls.Id, Stats = cls.baseStats, AttackRange = cls.attackRange, IsBot = req.SeatIsBot[i] };
+                var h = new HunterSetup { DefinitionId = cls.Id, Stats = cls.baseStats, AttackRange = cls.attackRange, IsBot = req.SeatIsBot[i],
+                    PassiveId = cls.passiveId };
                 foreach (CardDefinition c in cls.starterDeck) h.Deck.Add(c.Runtime);
+                foreach (SkillDefinition sk in cls.skills) if (sk && sk.unlockLevel <= 10) h.Skills.Add(sk.Runtime); // Level Sync = 10
+                if (req.SeatLoadouts != null && i < req.SeatLoadouts.Length) Loadouts.Apply(h, req.SeatLoadouts[i], req.Rules.LevelSync);
                 hunters.Add(h);
             }
 
-            var worldDeck = new List<CardDef>();
-            for (int pips = 1; pips <= 6; pips++) { worldDeck.Add(new CardDef("world_" + pips, CardType.Strike, pips)); worldDeck.Add(new CardDef("world_" + pips, CardType.Strike, pips)); }
+            // Same world deck and loot rules as the simulations (Core.Content.LaunchContent).
+            MatchState state = MatchFactory.Build(dungeon, req.Rules, hunters, req.Seed ^ 0x5EEDUL, tier => MonsterFor(db, tier),
+                LaunchContent.WorldDeck(), LaunchContent.ChestLoot, (p, rng) => LaunchContent.CacheLoot(p, rng));
+            // One bot brain per seat: bot seats play at their lobby difficulty; human seats get a Normal bot that only
+            // acts for AutoPlay timeouts and autopilot.
+            var bots = new SeatAutoPlayer(seats, new HunterBot());
+            for (int i = 0; i < seats; i++)
+            {
+                BotDifficulty level = req.SeatIsBot[i] && req.SeatBotDifficulty != null ? req.SeatBotDifficulty[i] : BotDifficulty.Normal;
+                bots.Set(i, new HunterBot(level, req.Seed * 31UL + (ulong)i));
+            }
+            _match = new MatchController(state, new EventBus())
+            {
+                AutoPlayer = bots, MonsterBrain = new MonsterBrain(), WaveMonsterFactory = tier => MonsterFor(db, tier)
+            };
 
-            MatchState state = MatchFactory.Build(dungeon, req.Rules, hunters, req.Seed ^ 0x5EEDUL, tier => MonsterFor(db, tier), worldDeck);
-            _match = new MatchController(state, new EventBus()) { AutoPlayer = new HunterBot(), MonsterBrain = new MonsterBrain() };
+            // Content can override the overtime Pursuer with an EnemyDefinition whose id is "pursuer".
+            EnemyDefinition pursuer = db.Get<EnemyDefinition>("pursuer");
+            if (pursuer != null)
+                _match.PursuerFactory = () => new MonsterSetup
+                {
+                    DefinitionId = pursuer.Id, Kind = UnitKind.Boss, BrainId = MonsterBrain.PursuerBrainId, Stats = pursuer.stats,
+                    Move = pursuer.move, AttackRange = pursuer.attackRange, GuardPips = pursuer.guardPips, AttacksPerWorldPhase = 2
+                };
             _timer = new TurnTimer(req.Rules.Timer, seats);
             _timer.Expired += OnTimerExpired;
 
@@ -92,6 +122,7 @@ namespace Vaultbreakers.Runtime.Board
             {
                 _lastAwaiting = a;
                 _botDelay = botThinkDelay;
+                DecisionChanged?.Invoke(a);
                 if (a.IsBot) _timer.Stop(); else _timer.Begin(a.PlayerIndex, a.Kind);
             }
 
@@ -109,6 +140,7 @@ namespace Vaultbreakers.Runtime.Board
         {
             CommandResult r = _match.Submit(command);
             error = r.Error;
+            if (r.Ok) StateChanged?.Invoke();
             // The clock is per decision-owner, not per command: acting does NOT refill your time.
             return r.Ok;
         }
@@ -123,6 +155,8 @@ namespace Vaultbreakers.Runtime.Board
         private void OnMatchEnded(MatchEnded e)
         {
             _timer.Stop();
+            _flow.LastResult = e.WinningPlayer >= 0 ? $"Player {e.WinningPlayer + 1} wins — {e.Reason}"
+                : e.TeamWon ? $"The party wins — {e.Reason}" : $"No winner — {e.Reason}";
             // Hand results to the flow; the Results scene reads them for rewards, XP and saga continuity.
             _flow.Go(FlowState.Results);
         }

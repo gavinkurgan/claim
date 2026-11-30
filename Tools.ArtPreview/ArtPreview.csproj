@@ -1,0 +1,19 @@
+<!--
+  Renders contact sheets of every generated placeholder model and 2D asset WITHOUT Unity (software rasterizer),
+  using the exact same ArtGen code the Unity editor generator uses.
+  Run: dotnet run (project Tools.ArtPreview), passing the output folder as the first argument
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assets/_Project/Scripts/ArtGen/**/*.cs" />
+    <Compile Include="*.cs" />
+  </ItemGroup>
+</Project>

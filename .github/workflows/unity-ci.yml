@@ -1,0 +1,39 @@
+# Authoritative Unity check: real editor (GameCI Docker image) compiles every assembly and runs the EditMode tests.
+# Needs repository secrets UNITY_LICENSE (contents of your .ulf), UNITY_EMAIL, UNITY_PASSWORD — a free Personal
+# license works. Without them the job prints a notice and skips (it never fails the build for lack of a license).
+# Editor version comes from ProjectSettings/ProjectVersion.txt.
+name: Unity CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  unity-editmode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Check for Unity license secrets
+        id: license
+        run: echo "present=${{ secrets.UNITY_LICENSE != '' && secrets.UNITY_EMAIL != '' && secrets.UNITY_PASSWORD != '' }}" >> "$GITHUB_OUTPUT"
+      - name: Skip notice
+        if: steps.license.outputs.present != 'true'
+        run: echo "::notice::Unity CI skipped — add UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD repository secrets (docs/15)."
+      - name: Cache Library
+        if: steps.license.outputs.present == 'true'
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-${{ hashFiles('Packages/manifest.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: Library-
+      - name: Compile + EditMode tests in real Unity
+        if: steps.license.outputs.present == 'true'
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          testMode: editmode
+          githubToken: ${{ secrets.GITHUB_TOKEN }}

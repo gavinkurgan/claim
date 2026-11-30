@@ -28,6 +28,22 @@ namespace Vaultbreakers.Runtime.Board
         [SerializeField] private GameObject unitPlaceholderPrefab;
         [SerializeField] private float tileSize = 1f;
         [SerializeField] private float moveSecondsPerTile = 0.08f;
+        [SerializeField] private GameObject lootMarkerPrefab;     // fallback cube: gold = relic, bronze = treasure, cyan = egg
+
+        [System.Serializable] public struct ArtEntry { public string id; public GameObject prefab; }
+        [Header("Generated placeholder art (Vaultbreakers → Generate Placeholder Art)")]
+        [SerializeField] private ArtEntry[] unitArt;      // class ids + enemy definition ids → model prefabs
+        [SerializeField] private ArtEntry[] familiarArt;  // familiar ids → model prefabs (body = trim, tinted by colour variant)
+        [SerializeField] private GameObject relicPrefab, treasurePrefab, eggPrefab;
+        [SerializeField] private Camera frameCamera;               // positioned over the generated board
+        [SerializeField] private Color[] seatColors =
+        {
+            new Color(0.25f, 0.55f, 1f), new Color(1f, 0.35f, 0.3f), new Color(0.3f, 0.85f, 0.4f),
+            new Color(1f, 0.8f, 0.2f), new Color(0.75f, 0.4f, 1f), new Color(1f, 1f, 1f)
+        };
+
+        private readonly List<GameObject>[] _lootPools = { new List<GameObject>(8), new List<GameObject>(24), new List<GameObject>(4) }; // relic, treasure, egg
+        private MaterialPropertyBlock _mpb;
 
         private readonly Queue<IEnumerator> _presentation = new Queue<IEnumerator>();
         private readonly Dictionary<int, Transform> _units = new Dictionary<int, Transform>();
@@ -38,6 +54,12 @@ namespace Vaultbreakers.Runtime.Board
 
         public bool IsIdle => !_playing && _presentation.Count == 0;
 
+        /// <summary>Big centre-screen banners (UI subscribes): Dread waves, Reclaimers incoming / released, relics reclaimed.</summary>
+        public event System.Action<string> Announce;
+
+        /// <summary>Both committed cards flip at once (UI shows them side by side, then the hit/evade plays).</summary>
+        public event System.Action<ExchangeRevealed> Reveal;
+
         public void Construct(MatchController match, AssetService assets)
         {
             _match = match;
@@ -45,7 +67,135 @@ namespace Vaultbreakers.Runtime.Board
             match.Bus.Subscribe<UnitMoved>(e => _presentation.Enqueue(AnimateMove(e)));
             match.Bus.Subscribe<UnitDamaged>(e => _presentation.Enqueue(Flash(e.UnitId)));
             match.Bus.Subscribe<UnitKnockedOut>(e => _presentation.Enqueue(KnockOut(e.UnitId)));
+            match.Bus.Subscribe<ExchangeRevealed>(e => _presentation.Enqueue(Flip(e)));
             match.Bus.Subscribe<AttackResolved>(e => _presentation.Enqueue(Wait(0.25f)));
+            match.Bus.Subscribe<DreadWave>(e => _presentation.Enqueue(Banner($"The vault stirs… {e.Spawned} monsters emerge", 1.2f)));
+            match.Bus.Subscribe<PursuersIncoming>(e => _presentation.Enqueue(Banner("The Reclaimers are coming — next round!", 1.8f)));
+            match.Bus.Subscribe<PursuersReleased>(e => _presentation.Enqueue(Banner(e.Reinforcement
+                ? "Another Reclaimer arrives" : "THE RECLAIMERS HAVE COME FOR THE RELICS", 2.0f)));
+            match.Bus.Subscribe<RelicsCaptured>(e => _presentation.Enqueue(Banner("A relic is reclaimed by the vault!", 1.2f)));
+
+            // Keep unit views and loot markers in sync with state the sim changes without a move event
+            // (respawns, wave / Reclaimer spawns, pickups, spills, reveals).
+            match.Bus.Subscribe<TurnStarted>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<DreadWave>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<PursuersReleased>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<LootPickedUp>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<LootStolen>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<CacheRevealed>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<RelicReburied>(e => _presentation.Enqueue(Sync()));
+        }
+
+        /// <summary>Creates missing unit views, shows/hides by state, snaps positions, and rebuilds loot markers.</summary>
+        private IEnumerator Sync()
+        {
+            foreach (Unit u in _match.State.Units)
+            {
+                if (!_units.TryGetValue(u.Id, out Transform t)) t = SpawnView(u);
+                if (t.gameObject.activeSelf != u.IsActive) t.gameObject.SetActive(u.IsActive);
+                t.position = ToWorld(u.Position);
+            }
+            // Elite promotions happen mid-match: refresh monster trim tint.
+            foreach (Unit u in _match.State.Units)
+                if (!u.IsHunter && u.IsElite && _units.TryGetValue(u.Id, out Transform ev)) Tint(ev.gameObject, new Color(0.6f, 0.2f, 0.7f), trimOnly: true);
+
+            foreach (List<GameObject> pool in _lootPools) foreach (GameObject m in pool) m.SetActive(false);
+            var used = new int[3];
+            foreach (var pile in _match.State.GroundLoot)
+            {
+                bool relic = pile.Value.Exists(x => x.IsRelic), egg = pile.Value.Exists(x => x.IsEgg);
+                int kind = relic ? 0 : egg ? 2 : 1;
+                GameObject prefab = kind == 0 ? relicPrefab : kind == 2 ? eggPrefab : treasurePrefab;
+                bool generated = prefab != null;
+                if (!generated) prefab = lootMarkerPrefab;
+                if (prefab == null) continue;
+                List<GameObject> pool = _lootPools[kind];
+                if (used[kind] == pool.Count) pool.Add(Instantiate(prefab, transform));
+                GameObject marker = pool[used[kind]++];
+                marker.transform.position = ToWorld(pile.Key) + (generated ? Vector3.zero : Vector3.up * 0.35f);
+                if (!generated)
+                {
+                    marker.transform.localScale = Vector3.one * (relic ? 0.45f : 0.3f);
+                    Tint(marker, relic ? new Color(1f, 0.85f, 0.1f) : egg ? new Color(0.3f, 0.95f, 1f) : new Color(0.7f, 0.45f, 0.2f));
+                }
+                marker.SetActive(true);
+            }
+            yield break;
+        }
+
+        private Transform SpawnView(Unit u)
+        {
+            // Generated placeholder model by id (production: Addressable prefab by key via _assets); capsule as fallback.
+            GameObject art = Lookup(unitArt, u.DefinitionId);
+            Transform view = Instantiate(art != null ? art : unitPlaceholderPrefab, ToWorld(u.Position), Quaternion.identity, transform).transform; // models face −Z = toward the camera
+            view.name = $"{u.DefinitionId}#{u.Id}";
+            if (art != null)
+            {
+                // Trim submesh only: seat colour on hunters, purple on elites; monsters otherwise keep palette colours.
+                if (u.IsHunter) Tint(view.gameObject, seatColors[u.PlayerIndex % seatColors.Length], trimOnly: true);
+                else if (u.IsElite || u.DefinitionId == "monster_t5") Tint(view.gameObject, new Color(0.6f, 0.2f, 0.7f), trimOnly: true);
+            }
+            else
+            {
+                Color c = u.IsHunter ? seatColors[u.PlayerIndex % seatColors.Length]
+                    : u.IsPursuer ? new Color(0.1f, 0.1f, 0.12f) : u.IsElite ? new Color(0.6f, 0.1f, 0.6f) : new Color(0.45f, 0.45f, 0.45f);
+                Tint(view.gameObject, c);
+                if (!u.IsHunter) view.localScale = u.IsPursuer ? new Vector3(1.1f, 1.4f, 1.1f) : new Vector3(0.8f, 0.8f, 0.8f);
+            }
+            if (u.FamiliarId != null)
+            {
+                // Perched familiar in its (cosmetic) colour variant: generated model, or an orb as fallback.
+                GameObject famArt = Lookup(familiarArt, u.FamiliarId);
+                GameObject fam;
+                if (famArt != null) fam = Instantiate(famArt);
+                else { fam = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(fam.GetComponent<Collider>()); fam.transform.localScale = Vector3.one * 0.28f; }
+                fam.name = $"Familiar_{u.FamiliarId}_{u.FamiliarColor}";
+                fam.transform.SetParent(view, false);
+                fam.transform.localPosition = famArt != null ? new Vector3(0.32f, 0.78f, 0.05f) : new Vector3(0.35f, 1.25f, 0f);
+                Tint(fam, FamiliarColorTint(u.FamiliarColor), trimOnly: famArt != null);
+            }
+            _units[u.Id] = view;
+            return view;
+        }
+
+        private static Color FamiliarColorTint(string colorId)
+        {
+            switch (colorId)
+            {
+                case "dusk": return new Color(0.45f, 0.35f, 0.65f);
+                case "frost": return new Color(0.7f, 0.9f, 1f);
+                case "moss": return new Color(0.4f, 0.65f, 0.3f);
+                case "twilight": return new Color(0.3f, 0.2f, 0.55f);
+                case "coral": return new Color(1f, 0.5f, 0.45f);
+                case "prismatic": return Color.HSVToRGB(Time.time * 0.2f % 1f, 0.6f, 1f);
+                case "gilded": return new Color(1f, 0.82f, 0.25f);
+                default: return new Color(0.85f, 0.75f, 0.6f); // natural
+            }
+        }
+
+        /// <summary>
+        /// Tints via MaterialPropertyBlock (keeps SRP-batching friendly shared materials). trimOnly: generated models put
+        /// tintable parts in material slot 1 (the white "Trim" material), so only that slot changes.
+        /// </summary>
+        private void Tint(GameObject go, Color c, bool trimOnly = false)
+        {
+            _mpb ??= new MaterialPropertyBlock();
+            foreach (Renderer r in go.GetComponentsInChildren<Renderer>())
+            {
+                int index = trimOnly ? 1 : -1;
+                if (trimOnly && r.sharedMaterials.Length < 2) continue;
+                _mpb.Clear();
+                _mpb.SetColor("_BaseColor", c); // URP
+                _mpb.SetColor("_Color", c);     // built-in
+                if (index >= 0) r.SetPropertyBlock(_mpb, index); else r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private static GameObject Lookup(ArtEntry[] table, string id)
+        {
+            if (table == null || id == null) return null;
+            foreach (ArtEntry e in table) if (e.id == id) return e.prefab;
+            return null;
         }
 
         public void BuildDungeon(DungeonResult d)
@@ -65,12 +215,14 @@ namespace Vaultbreakers.Runtime.Board
             // Runtime static batching needs Read/Write enabled on tile meshes (small meshes: acceptable cost).
             StaticBatchingUtility.Combine(_tileRoot.gameObject);
 
-            foreach (Unit u in _match.State.Units)
+            foreach (Unit u in _match.State.Units) SpawnView(u);
+            _presentation.Enqueue(Sync());
+
+            if (frameCamera != null)
             {
-                // MVP placeholder; production loads the class/enemy prefab by Addressable key via _assets.
-                Transform view = Instantiate(unitPlaceholderPrefab, ToWorld(u.Position), Quaternion.identity, transform).transform;
-                view.name = $"{u.DefinitionId}#{u.Id}";
-                _units[u.Id] = view;
+                Vector3 centre = ToWorld(new GridPos(map.Width / 2, map.Height / 2));
+                frameCamera.transform.position = centre + new Vector3(0f, map.Width * 0.9f, -map.Height * 0.65f);
+                frameCamera.transform.LookAt(centre);
             }
         }
 
@@ -117,6 +269,19 @@ namespace Vaultbreakers.Runtime.Board
         }
 
         private static IEnumerator Wait(float s) { yield return new WaitForSeconds(s); }
+
+        private IEnumerator Flip(ExchangeRevealed e)
+        {
+            Reveal?.Invoke(e);
+            yield return new WaitForSeconds(1.4f); // both cards face-up long enough to read across the room
+        }
+
+        /// <summary>Holds the presentation queue so a banner (and its siren/camera cut, wired in the UI) can't be missed.</summary>
+        private IEnumerator Banner(string text, float seconds)
+        {
+            Announce?.Invoke(text);
+            yield return new WaitForSeconds(seconds);
+        }
 
         private GameObject PrefabFor(TileType t)
         {

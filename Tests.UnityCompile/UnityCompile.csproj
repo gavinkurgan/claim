@@ -1,0 +1,31 @@
+<!--
+  Partial compile check for the Unity-side scripts (Data, Runtime, Editor) WITHOUT a Unity install:
+   - real UnityEngine reference assemblies (NuGet "UnityEngine.Modules", Unity 2021.3 API surface)
+   - real Newtonsoft.Json
+   - hand-written stubs (Stubs/) for package & editor APIs: Input System, uGUI/EventSystems, TextMeshPro,
+     Addressables, UnityEditor — declared with their real signatures, but NOT the real implementations.
+  Catches: typos, wrong member names/types in our code, misuse of UnityEngine APIs, asmdef-crossing mistakes.
+  Does NOT prove: package APIs match exactly, editor behaviour, serialization. The authoritative check is
+  .github/workflows/unity-ci.yml (GameCI, real Unity) once a license secret is configured.
+  Run: dotnet build Tests.UnityCompile
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>UNITY_EDITOR;UNITY_2021_3_OR_NEWER</DefineConstants>
+    <NoWarn>CS0067;CS0414;CS0649;CS0169;CS1998</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assets/_Project/Scripts/**/*.cs" />
+    <Compile Include="Stubs/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+</Project>

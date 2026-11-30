@@ -17,6 +17,8 @@ namespace Vaultbreakers.Runtime.Flow
         public int Depth = 1;
         public string[] SeatHunterIds;
         public bool[] SeatIsBot;
+        public Core.AI.BotDifficulty[] SeatBotDifficulty; // per bot seat; humans use Normal for autopilot/timeouts
+        public Core.Content.SeatLoadout[] SeatLoadouts;    // gear + familiar per seat (the ruleset's Equipment rule decides what counts)
     }
 
     /// <summary>
@@ -31,6 +33,8 @@ namespace Vaultbreakers.Runtime.Flow
 
         public ProfileSave Profile { get; private set; }
         public MatchRequest PendingMatch { get; set; }
+        /// <summary>Human-readable outcome of the last match (Results scene).</summary>
+        public string LastResult { get; set; }
         public bool Suspended { get; private set; }
 
         public GameFlow(Services services)
@@ -82,7 +86,14 @@ namespace Vaultbreakers.Runtime.Flow
             private static ProfileSave NewProfile()
             {
                 var p = new ProfileSave();
-                p.UnlockedClassIds.AddRange(new[] { "vanguard", "ranger", "delver" });
+                p.UnlockedClassIds.AddRange(Core.Content.LaunchContent.Classes); // prototype: all six unlocked
+                // Prototype: one of each familiar, already hatched, each with its own seeded cosmetic color.
+                ulong seed = (ulong)System.DateTime.UtcNow.Ticks;
+                foreach (string fam in Core.Content.LaunchContent.FamiliarIds)
+                {
+                    var color = Core.Familiars.FamiliarColors.Roll(seed++, colorLuck: 3);
+                    p.Familiars.Add(new Core.Familiars.FamiliarInstance { FamiliarDefId = fam, Level = 5, ColorId = color.Id, ColorTier = color.Tier });
+                }
                 return p;
             }
         }

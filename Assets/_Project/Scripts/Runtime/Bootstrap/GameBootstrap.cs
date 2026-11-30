@@ -56,6 +56,8 @@ namespace Vaultbreakers.Runtime.Bootstrap
             Application.targetFrameRate = PlatformInfo.TargetFrameRate;
             QualitySettings.vSyncCount = PlatformInfo.IsSwitch ? 1 : QualitySettings.vSyncCount;
 
+            // Prototype path: no database asset assigned → build everything from Core.Content.LaunchContent.
+            if (database == null) database = CatalogDatabaseBuilder.Build();
             database.BuildIndex();
             IPlatformServices platform = PlatformServicesFactory.Create();
             var saves = new SaveService(new JsonSaveSerializer(), platform.CreateSaveStorage());

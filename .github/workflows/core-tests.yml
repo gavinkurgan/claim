@@ -12,3 +12,5 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Run engine-free simulation tests (no Unity license needed)
         run: dotnet test Tests.DotNet --logger "console;verbosity=normal"
+      - name: Compile Unity-side scripts against UnityEngine reference assemblies + package stubs (partial check)
+        run: dotnet build Tests.UnityCompile

@@ -45,7 +45,7 @@ attempt rather than failing). Co-op modes can lower the threshold for more varie
 
 | Treasure | Placement rule | Why |
 |---|---|---|
-| **Relics** | Distinct rooms, far from every start, equidistant between starts; one guardian adjacent | The contested objective must be fair and dangerous |
+| **Relics** | Distinct rooms, far from every start, equidistant between starts; one guardian adjacent on a tile with ≥ 3 open neighbours (never a doorway) | The contested objective must be fair and dangerous, never sealed off |
 | **Chests** | Random room tiles; tier = 1 + depth band from nearest start (T1 near, T3 deep) | Exploration pays; risk scales with reward |
 | **Hidden caches** | Rooms not containing the exit; prefer dead ends | Rewards Delver/scouting; where eggs live |
 | **Coffer Mimics** | 10–15% of chests at depth ≥ 2 swapped for mimics | Keeps every chest a decision |

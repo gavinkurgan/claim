@@ -132,5 +132,35 @@ namespace Vaultbreakers.Core.Cards
         }
 
         public int TotalCards => _draw.Count + _hand.Count + _discard.Count + _exhaust.Count;
+
+        private Deck(GameRandom rng) { _rng = rng; }
+
+        /// <summary>
+        /// Pip histogram of cards of <paramref name="type"/> an opponent cannot rule out: everything not yet seen in the
+        /// discard/exhaust piles (draw pile + hand). This is public information by card counting, NOT the hidden hand.
+        /// </summary>
+        public int UnseenPips(CardType type, int[] histogram)
+        {
+            Array.Clear(histogram, 0, histogram.Length);
+            int n = 0;
+            for (int i = 0; i < _draw.Count; i++) n += Count(_draw[i], type, histogram);
+            for (int i = 0; i < _hand.Count; i++) n += Count(_hand[i], type, histogram);
+            return n;
+        }
+
+        private static int Count(Card c, CardType type, int[] h)
+        {
+            if (c.Def.Type != type || c.Def.Pips >= h.Length) return 0;
+            h[c.Def.Pips]++;
+            return 1;
+        }
+
+        /// <summary>Deep copy (cards are immutable and shared). Used by AI look-ahead.</summary>
+        public Deck Clone()
+        {
+            var d = new Deck(new GameRandom(_rng.GetState())) { HandLimit = HandLimit, ReshuffleCount = ReshuffleCount };
+            d._draw.AddRange(_draw); d._hand.AddRange(_hand); d._discard.AddRange(_discard); d._exhaust.AddRange(_exhaust);
+            return d;
+        }
     }
 }

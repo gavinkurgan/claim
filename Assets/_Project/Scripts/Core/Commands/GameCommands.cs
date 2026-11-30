@@ -59,6 +59,18 @@ namespace Vaultbreakers.Core.Commands
         internal override CommandResult Apply(MatchController m) => m.HandleRespond(this);
     }
 
+    /// <summary>Play a Trick card for its effect (1 AP). TargetId / Tile as the effect requires.</summary>
+    [Serializable]
+    public sealed class PlayTrickCommand : GameCommand
+    {
+        public int CardInstanceId;
+        public int TargetId = -1;
+        public GridPos Tile;
+        public PlayTrickCommand(int actorId, int cardInstanceId, int targetId = -1, GridPos tile = default)
+        { ActorId = actorId; CardInstanceId = cardInstanceId; TargetId = targetId; Tile = tile; }
+        internal override CommandResult Apply(MatchController m) => m.HandleTrick(this);
+    }
+
     /// <summary>Context action on the current tile: pick up loot, open chest, bank at exit, revive adjacent ally.</summary>
     [Serializable]
     public sealed class InteractCommand : GameCommand

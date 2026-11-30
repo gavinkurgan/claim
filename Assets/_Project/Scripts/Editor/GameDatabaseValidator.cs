@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using Vaultbreakers.Core.Cards;
+using Vaultbreakers.Core.Skills;
 using Vaultbreakers.Data;
 
 namespace Vaultbreakers.EditorTools
@@ -44,6 +45,8 @@ namespace Vaultbreakers.EditorTools
                     foreach (DeckIssue i in issues) Debug.LogError($"[{cls.Id}] starter deck: {i}", cls);
                     errors += issues.Count;
                 }
+                foreach (SkillDefinition sk in cls.skills)
+                    if (sk && !SkillEffects.TryGet(sk.Id, out _)) { Debug.LogError($"[{cls.Id}] skill '{sk.Id}' has no registered effect", sk); errors++; }
                 if (string.IsNullOrEmpty(cls.prefabAddress)) { Debug.LogWarning($"[{cls.Id}] has no prefab address", cls); }
             }
 

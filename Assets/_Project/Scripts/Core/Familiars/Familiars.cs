@@ -53,10 +53,53 @@ namespace Vaultbreakers.Core.Familiars
         public FamiliarDef(string id) { Id = id; }
     }
 
+    /// <summary>Cosmetic color rarity. Never affects stats, abilities or cards.</summary>
+    public enum ColorTier : byte { Common, Uncommon, Rare, Epic, Legendary }
+
+    /// <summary>
+    /// Hatch-time color variants. Purely cosmetic: rendered as a palette-texture swap (docs/07), shown in the hub,
+    /// match HUD and results screen. Rare tiers also unlock cosmetic extras (sparkle trail, name frame, hub perch) — no stats.
+    /// </summary>
+    public static class FamiliarColors
+    {
+        public struct Variant
+        {
+            public string Id;
+            public ColorTier Tier;
+            public int Weight;
+            public Variant(string id, ColorTier tier, int weight) { Id = id; Tier = tier; Weight = weight; }
+        }
+
+        /// <summary>Tier odds: Common 70% · Uncommon 22% · Rare 6.5% · Epic 1.3% · Legendary 0.2% (weights split across variants).</summary>
+        public static readonly Variant[] Table =
+        {
+            new Variant("natural", ColorTier.Common, 7000),
+            new Variant("dusk", ColorTier.Uncommon, 734), new Variant("frost", ColorTier.Uncommon, 733), new Variant("moss", ColorTier.Uncommon, 733),
+            new Variant("twilight", ColorTier.Rare, 325), new Variant("coral", ColorTier.Rare, 325),
+            new Variant("prismatic", ColorTier.Epic, 130),
+            new Variant("gilded", ColorTier.Legendary, 20),
+        };
+
+        /// <summary>
+        /// Rolls a color from a dedicated stream of the egg seed (the species roll is unaffected; fixed at discovery).
+        /// <paramref name="colorLuck"/> (0–3, a cosmetic Hatchery upgrade) multiplies Rare+ weights by (1 + 0.5 × luck).
+        /// </summary>
+        public static Variant Roll(ulong eggSeed, int colorLuck = 0)
+        {
+            var weights = new List<int>(Table.Length);
+            float mult = 1f + 0.5f * Math.Max(0, Math.Min(3, colorLuck));
+            foreach (Variant v in Table) weights.Add(v.Tier >= ColorTier.Rare ? (int)(v.Weight * mult) : v.Weight);
+            var rng = new GameRandom(eggSeed ^ 0xC0105EEDUL, 0xC0102UL);
+            return Table[rng.WeightedIndex(weights)];
+        }
+    }
+
     [Serializable]
     public sealed class FamiliarInstance
     {
         public string FamiliarDefId;
+        public string ColorId = "natural";     // cosmetic only
+        public ColorTier ColorTier = ColorTier.Common;
         public int Level = 1;
         public int Xp;
         public int Bond;          // grows by finishing runs together; unlocks evolution & second passive
@@ -99,7 +142,7 @@ namespace Vaultbreakers.Core.Familiars
 
         public static bool IsReady(EggInstance egg, EggDef def) => egg.Progress >= def.StepsToHatch;
 
-        public static FamiliarInstance Hatch(EggInstance egg, EggDef def)
+        public static FamiliarInstance Hatch(EggInstance egg, EggDef def, int colorLuck = 0)
         {
             if (!IsReady(egg, def)) throw new InvalidOperationException("Egg not ready.");
             var weights = new List<int>(def.Outcomes.Count);
@@ -110,7 +153,8 @@ namespace Vaultbreakers.Core.Familiars
             }
             var rng = new GameRandom(egg.Seed);
             int idx = rng.WeightedIndex(weights);
-            return new FamiliarInstance { FamiliarDefId = def.Outcomes[idx].FamiliarId };
+            FamiliarColors.Variant color = FamiliarColors.Roll(egg.Seed, colorLuck);
+            return new FamiliarInstance { FamiliarDefId = def.Outcomes[idx].FamiliarId, ColorId = color.Id, ColorTier = color.Tier };
         }
     }
 }

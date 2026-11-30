@@ -6,6 +6,7 @@ using Vaultbreakers.Core.Combat;
 using Vaultbreakers.Core.Familiars;
 using Vaultbreakers.Core.Loot;
 using Vaultbreakers.Core.Modes;
+using Vaultbreakers.Core.Skills;
 
 namespace Vaultbreakers.Data
 {
@@ -22,6 +23,15 @@ namespace Vaultbreakers.Data
         public string Id => id;
         public string DisplayName => displayName;
         public string Description => description;
+
+        /// <summary>Used by CatalogDatabaseBuilder / the asset generator to stamp identity onto generated definitions.</summary>
+        public void Initialize(string newId, string newDisplayName, string newDescription = null)
+        {
+            id = newId;
+            displayName = newDisplayName;
+            description = newDescription;
+            name = newDisplayName;
+        }
 
 #if UNITY_EDITOR
         protected virtual void OnValidate()
@@ -48,17 +58,20 @@ namespace Vaultbreakers.Data
         public CardDef Runtime => _runtime ??= new CardDef(Id, type, pips, rarity, deckCost, classTag, isSignature, effectId);
     }
 
-    public enum SkillTargeting { Self, Ally, Enemy, Tile, Cone, Line }
-
     [CreateAssetMenu(menuName = "Vaultbreakers/Skill", fileName = "Skill_")]
     public sealed class SkillDefinition : DefinitionAsset
     {
         [Range(0, 2)] public int apCost = 1;
         [Range(1, 6)] public int cooldownRounds = 3;
-        public SkillTargeting targeting;
+        public SkillTarget targeting;
         [Range(0, 6)] public int range = 1;
-        public string effectId;
+        [Tooltip("Effect-specific number: damage for Shield Bash, shield for Rally…")] public int magnitude;
         public int unlockLevel = 1;
+        public Sprite icon;
+
+        [NonSerialized] private SkillDef _runtime;
+        /// <summary>The asset Id must match a key in Core.Skills.SkillEffects (validated by the editor tool).</summary>
+        public SkillDef Runtime => _runtime ??= new SkillDef(Id, apCost, cooldownRounds, targeting, range, magnitude);
     }
 
     [CreateAssetMenu(menuName = "Vaultbreakers/Hunter Class", fileName = "Class_")]
@@ -114,6 +127,16 @@ namespace Vaultbreakers.Data
         public List<CardDefinition> grantedCards = new List<CardDefinition>(2);
         public FamiliarDefinition evolvesInto;
         public string prefabAddress;
+
+        /// <summary>Cosmetic color variants: a palette texture swap per FamiliarColors id ("natural", "dusk", … "gilded").</summary>
+        [Serializable]
+        public struct ColorVariant
+        {
+            public string colorId;
+            public Texture2D palette;      // replaces the shared palette on this familiar's material only
+            public GameObject extraVfx;    // optional: sparkle trail for Epic/Legendary
+        }
+        public List<ColorVariant> colorVariants = new List<ColorVariant>();
 
         [NonSerialized] private FamiliarDef _runtime;
         public FamiliarDef Runtime
@@ -203,7 +226,8 @@ namespace Vaultbreakers.Data
     {
         public Sprite icon;
         public Color accent = Color.white;
-        [Range(1, 6)] public int minPlayers = 1;
+        [Tooltip("Rivalry presets: 3 (bots count). Co-op: 1.")]
+        [Range(1, 6)] public int minPlayers = 3;
         [Range(1, 6)] public int maxPlayers = 6;
         public string[] lobbyTags = { "Competitive", "PvP" };
         public RulesetConfig config = new RulesetConfig();
