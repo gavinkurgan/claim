@@ -27,5 +27,8 @@ namespace Vaultbreakers.Core.Match
     public struct PursuersReleased : IGameEvent { public int Count; public int Round; public bool Reinforcement; }
     public struct RelicsCaptured : IGameEvent { public int PursuerId; public int VictimId; public int Count; }
     public struct RelicReburied : IGameEvent { public GridPos Position; }
+    public struct CacheRevealed : IGameEvent { public GridPos Position; public int RevealerId; public bool ContainsEgg; }
+    public struct UnitHealed : IGameEvent { public int UnitId; public int Amount; public int HpAfter; }
+    public struct TrickPlayed : IGameEvent { public int UnitId; public string EffectId; public int TargetId; }
     public struct MatchEnded : IGameEvent { public int WinningPlayer; public bool TeamWon; public string Reason; }
 }

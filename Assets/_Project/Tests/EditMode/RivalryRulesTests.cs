@@ -34,14 +34,14 @@ namespace Vaultbreakers.Tests
         private static LootItem Trinket(int v) => new LootItem { ItemId = "trinket", Value = v };
 
         [Test]
-        public void ShieldBash_DamagesStuns_AndGoesOnCooldown()
+        public void ShieldBash_DamagesDazes_AndGoesOnCooldown()
         {
             MatchController m = TinyMatch(RulesetConfig.RelicRace());
             Unit van = m.CurrentHunter, del = m.State.Find(2);
             int hp = del.Hp;
             Assert.IsTrue(m.Submit(new UseSkillCommand(van.Id, SkillLibrary.ShieldBash, del.Id)).Ok);
             Assert.AreEqual(hp - 2, del.Hp);                    // 2 + ATK 1 − DEF 1
-            Assert.IsTrue(del.Statuses.Has(StatusType.Stun));
+            Assert.IsTrue(del.Statuses.Has(StatusType.Daze), "Shield Bash Dazes (−1 AP) since docs/12");
             Assert.IsFalse(m.Submit(new UseSkillCommand(van.Id, SkillLibrary.ShieldBash, del.Id)).Ok, "on cooldown");
             Assert.AreEqual(4, van.Cooldowns.Remaining(SkillLibrary.ShieldBash));
         }

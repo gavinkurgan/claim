@@ -17,6 +17,7 @@ Unity 6 LTS · C# · URP · Windows (Steam) first, Nintendo Switch second.
 | [05 Procedural Generation](docs/05_Procedural_Generation.md) | Dungeon pipeline + fairness pass, treasure, spawning, event deck, difficulty, Omens |
 | [06 Production Plan](docs/06_Production_Plan.md) | MVP → Vertical Slice → Early Access → 1.0 roadmaps, task breakdowns, MoSCoW, risks |
 | [07 Art Direction](docs/07_Art_Direction.md) | Pipeline, character/environment/UI style, animation lists, optimization, polygon budgets |
+| [12 Full Roster, Card Effects, Gear & Familiars](docs/12_Full_Roster_Balance.md) | Six playable classes, passives, Tricks, caches & eggs, gear/familiars in matches, class tuning, equipment rule |
 | [10 Dread Waves & Balance Round 4](docs/10_Dread_Waves_and_Balance_Round.md) | Escalation waves, Reclaimer telegraph, Delver re-tune, corrected bot difficulty |
 | [11 Content Catalog](docs/11_Content_Catalog.md) | What classes, items, familiars, monsters and art exist today vs designed |
 | [09 Overtime Pursuers & Bot Players](docs/09_Overtime_Pursuers_and_Bots.md) | Time-limit options (collapse vs relic-hunting Pursuers + sudden death), lobby bots with difficulty, simulation results |
@@ -37,13 +38,15 @@ registry, save/platform/Addressables services);
 
 ## Run the tests (no Unity needed)
 ```bash
-dotnet test Tests.DotNet                       # 45 tests, ~1 s
+dotnet test Tests.DotNet                       # 63 tests, ~1 s
 dotnet test Tests.DotNet --filter "FullyQualifiedName~BalanceSimulation" --logger "console;verbosity=detailed"
                                                # 300 all-bot matches of the default Relic Race
 dotnet test Tests.DotNet --filter "FullyQualifiedName~RivalryEvaluation" --logger "console;verbosity=detailed"
                                                # 2,400 matches: Rivalry end-condition comparison + Delver tuning
 dotnet test Tests.DotNet --filter "FullyQualifiedName~OvertimeEvaluation" --logger "console;verbosity=detailed"
                                                # collapse vs overtime Pursuers at 3–6 players + bot difficulty ordering
+dotnet test Tests.DotNet --filter "FullyQualifiedName~RosterEvaluation" --logger "console;verbosity=detailed"
+                                               # six-class balance, gear/familiar power gap, familiar balance
 ```
 The same test files run in Unity's Test Runner (EditMode).
 

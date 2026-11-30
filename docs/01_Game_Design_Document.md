@@ -92,14 +92,14 @@ Six launch classes, each a distinct relationship with **movement, loot, and reac
 
 | Class | Role | HP | ATK | DEF | AGI | Range | Carry | Passive | Deck identity |
 |---|---|---|---|---|---|---|---|---|---|
-| **Vanguard** | Tank / protector | 34 | 1 | 2 | 0 | 1 | 3 | *Bulwark* — Guard cards +1 pip | Guard-heavy, few Dashes; wins by outlasting |
+| **Vanguard** | Tank / protector | 28 | 1 | 1 | 0 | 1 | 3 | *Bulwark* — Guard cards +1 pip | Guard-heavy, few Dashes; wins by outlasting |
 | **Duelist** | Melee skirmisher | 26 | 2 | 1 | 2 | 1 | 3 | *Riposte* — winning a Counter draws a card | Counter-heavy; punishes attackers |
-| **Ranger** | Ranged control | 24 | 1 | 0 | 2 | 3 | 3 | *Steady Aim* — Strike +1 if you haven't moved this turn | Strikes + trap Tricks; −1 pip when attacking adjacent |
-| **Arcanist** | Area / elements | 22 | 2 | 0 | 1 | 2 | 2 | *Conduit* — elemental terrain interactions are amplified | Tricks that combo with water/lava/rubble |
+| **Ranger** | Ranged control | 30 | 2 | 1 | 2 | 3 | 3 | *Steady Aim* — Strike +1 if you haven't moved this turn | Strikes + trap Tricks; −1 pip when attacking adjacent |
+| **Arcanist** | Area / elements | 26 | 2 | 0 | 1 | 2 | 2 | *Conduit* — elemental terrain interactions are amplified | Tricks that combo with water/lava/rubble |
 | **Delver** | Treasure specialist | 30 | 1 | 1 | 1 | 1 | 5 | *Treasure Sense* — hidden caches within 4 tiles are visible; +1 Luck | Dash-heavy; draw/AP tricks; the egg finder |
 | **Mender** | Support | 26 | 0 | 1 | 1 | 2 | 3 | *Lifebond* — healing an ally heals you 1 | Guards + healing Tricks; in Rivalry, a sustain duelist |
 
-*Delver AGI was lowered 2 → 1 after the Rivalry simulations ([doc 08 §6](08_Rivalry_End_Condition_Evaluation.md#6-class-balance-follow-up-delver)), then HP raised 26 → 30 once Dread waves were in ([doc 10 §3](10_Dread_Waves_and_Balance_Round.md#3-delver-re-tune)). Implementation status of all content: [doc 11](11_Content_Catalog.md).*
+*Delver AGI was lowered 2 → 1 after the Rivalry simulations ([doc 08 §6](08_Rivalry_End_Condition_Evaluation.md#6-class-balance-follow-up-delver)), then HP raised 26 → 30 once Dread waves were in ([doc 10 §3](10_Dread_Waves_and_Balance_Round.md#3-delver-re-tune)). Implementation status of all content: [doc 11](11_Content_Catalog.md). Vanguard, Ranger and Arcanist stats and Shield Bash (Stun → Daze) were re-tuned in the full-roster pass ([doc 12](12_Full_Roster_Balance.md)).*
 
 Post-launch class candidates: **Tinkerer** (deployable turrets), **Beastcaller** (familiar-focused: two familiar slots).
 

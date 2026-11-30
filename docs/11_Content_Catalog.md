@@ -1,5 +1,15 @@
 # Content Catalog: Classes, Items, Familiars, Monsters & Art Theme
 
+> **Update (balance round 5, [doc 12](12_Full_Roster_Balance.md)):** all six classes are now ✅ playable, with passives,
+> skills and card effects (Tricks are real actions). Hidden caches with **eggs**, **gear** (stats + cards) and
+> **familiars** (passive + cards + 0-AP active) are wired into matches. Re-tuned since this catalog was written:
+> - Vanguard 28 HP / DEF 1; Shield Bash now **Dazes** (−1 AP) instead of Stunning;
+> - Ranger 30 / ATK 2 / DEF 1; Arcanist 26 HP;
+> - Glimmer's Seek also draws a card; Brood's active is *Mire Grasp* (Root 1 + Slow 2).
+>
+> Rivalry defaults to the **Cards & actives** equipment rule. The sections below describe the state before that round,
+> except where noted.
+
 An honest inventory of what exists **today**, separated from what is designed but not built.
 
 | Status | Meaning |

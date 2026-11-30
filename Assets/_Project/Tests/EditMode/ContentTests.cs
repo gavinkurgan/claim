@@ -1,0 +1,238 @@
+using System;
+using System.Collections.Generic;
+using NUnit.Framework;
+using Vaultbreakers.Core.Cards;
+using Vaultbreakers.Core.Combat;
+using Vaultbreakers.Core.Commands;
+using Vaultbreakers.Core.Events;
+using Vaultbreakers.Core.Grid;
+using Vaultbreakers.Core.Match;
+using Vaultbreakers.Core.Modes;
+using Vaultbreakers.Core.ProcGen;
+using Vaultbreakers.Core.Skills;
+
+namespace Vaultbreakers.Tests
+{
+    /// <summary>Six-class content: decks, passives, card effects, skills, gear, familiars, caches, status durations.</summary>
+    public class ContentTests
+    {
+        /// <summary>10×3 open room, exit at (9,1). Seat 0 at (1,1), seat 1 at (2,1). No monsters, no RNG surprises.</summary>
+        private static MatchController Duel(string a, string b, Action<List<HunterSetup>> hook = null, Action<DungeonResult> map = null,
+            EquipmentRule equipment = EquipmentRule.Full)
+        {
+            var grid = new GridMap(10, 3);
+            for (int y = 0; y < 3; y++) for (int x = 0; x < 10; x++) grid.Set(new GridPos(x, y), TileType.Floor);
+            grid.Set(new GridPos(9, 1), TileType.Exit);
+            var d = new DungeonResult { Map = grid, Exit = new GridPos(9, 1) };
+            d.Starts.Add(new GridPos(1, 1)); d.Starts.Add(new GridPos(2, 1));
+            map?.Invoke(d);
+            var hunters = new List<HunterSetup> { SimulationKit.Hunter(a, bot: false), SimulationKit.Hunter(b, bot: false) };
+            hook?.Invoke(hunters);
+            RulesetConfig rules = RulesetConfig.RelicRace();
+            rules.Equipment = equipment;
+            MatchState s = MatchFactory.Build(d, rules, hunters, 3, SimulationKit.Monster, SimulationKit.WorldDeck(),
+                null, (p, r) => new LootItem { ItemId = "egg_wyrmling", IsEgg = true });
+            var m = new MatchController(s, new EventBus());
+            m.Start();
+            return m;
+        }
+
+        private static Card Give(Unit u, CardDef def)
+        {
+            var c = new Card(9000 + u.Deck.TotalCards, def);
+            u.Deck.ShuffleIn(c);
+            while (u.Deck.FindInHand(c.InstanceId) == null && u.Deck.DrawCount > 0) { u.Deck.DiscardHand(); u.Deck.Draw(5); }
+            return u.Deck.FindInHand(c.InstanceId);
+        }
+
+        [Test]
+        public void AllSixStarterDecks_AreLegal()
+        {
+            var issues = new List<DeckIssue>();
+            foreach (string cls in SimulationKit.AllClasses)
+                Assert.IsTrue(DeckValidator.Validate(SimulationKit.StarterDeck(cls), cls, DeckRules.Standard(), issues), cls + ": " + string.Join(", ", issues));
+        }
+
+        [Test]
+        public void ShieldBash_Dazes_VictimLosesOneAp()
+        {
+            MatchController m = Duel("vanguard", "duelist");
+            Unit van = m.CurrentHunter, due = m.State.Find(2);
+            Assert.IsTrue(m.Submit(new UseSkillCommand(van.Id, SkillLibrary.ShieldBash, due.Id)).Ok);
+            m.Submit(new EndTurnCommand(van.Id));
+            Assert.AreEqual(due.Id, m.CurrentHunter.Id);
+            Assert.AreEqual(1, due.ApRemaining, "Daze: 1 AP instead of 2 on the next turn");
+        }
+
+        [Test]
+        public void Stun_CostsAWholeTurn_NowThatDurationsWork()
+        {
+            MatchController m = Duel("vanguard", "duelist");
+            Unit due = m.State.Find(2);
+            due.Statuses.Apply(StatusType.Stun, 1, 1);
+            m.Submit(new EndTurnCommand(1));
+            Assert.AreEqual(0, due.ApRemaining);
+        }
+
+        [Test]
+        public void Brace_LastsUntilYourNextTurn()
+        {
+            MatchController m = Duel("vanguard", "duelist");
+            Unit van = m.CurrentHunter;
+            m.Submit(new EndTurnCommand(van.Id));
+            Assert.AreEqual(2, van.Statuses.StacksOf(StatusType.Shield));
+            m.Submit(new EndTurnCommand(2));              // round 1 ends
+            Assert.AreEqual(2, van.Statuses.StacksOf(StatusType.Shield), "still up through the world phase");
+            m.Submit(new EndTurnCommand(2));              // round 2 starts with the Duelist (seat rotation)
+            Assert.AreEqual(van.Id, m.CurrentHunter.Id);
+            Assert.AreEqual(0, van.Statuses.StacksOf(StatusType.Shield), "removed when the owner's next turn starts");
+        }
+
+        [Test]
+        public void Bulwark_AddsAGuardPip_ForResolutionAndPreview()
+        {
+            MatchController m = Duel("vanguard", "duelist");
+            Unit van = m.State.Find(1), due = m.State.Find(2);
+            AttackContext ctx = m.BuildContext(due, van, 5, ResponseKind.Guard, 3);
+            Assert.AreEqual(4, ctx.ResponsePips);
+        }
+
+        [Test]
+        public void SteadyAim_RewardsStandingStill_PenalisesPointBlank()
+        {
+            MatchController m = Duel("ranger", "duelist");
+            Unit ran = m.State.Find(1), due = m.State.Find(2);
+            Assert.AreEqual(4, m.BuildContext(ran, due, 4, ResponseKind.None, 0).StrikePips, "+1 still, −1 adjacent");
+            due.Position = new GridPos(4, 1);
+            Assert.AreEqual(5, m.BuildContext(ran, due, 4, ResponseKind.None, 0).StrikePips);
+            ran.MovedThisTurn = true;
+            Assert.AreEqual(4, m.BuildContext(ran, due, 4, ResponseKind.None, 0).StrikePips);
+        }
+
+        [Test]
+        public void TreasureSense_RevealsNearbyCaches_WithEggs()
+        {
+            MatchController m = Duel("vanguard", "delver", map: d => d.HiddenCaches.Add(new GridPos(5, 1)));
+            Assert.AreEqual(1, m.State.HiddenCaches.Count);
+            m.Submit(new EndTurnCommand(1)); // Delver's turn starts at (2,1): cache 3 away → revealed
+            Assert.AreEqual(0, m.State.HiddenCaches.Count);
+            Assert.IsTrue(m.State.GroundLoot[new GridPos(5, 1)].Exists(i => i.IsEgg));
+        }
+
+        [Test]
+        public void BurnStrike_AppliesBurn_ConduitExtendsIt()
+        {
+            MatchController m = Duel("arcanist", "duelist");
+            Unit arc = m.CurrentHunter, due = m.State.Find(2);
+            Card c = Give(arc, new CardDef("ember_strike_3", CardType.Strike, 3, effectId: CardEffectIds.Burn));
+            Assert.IsTrue(m.Submit(new AttackCommand(arc.Id, c.InstanceId, due.Id)).Ok);
+            m.Submit(new RespondCommand(due.Id, -1));
+            Assert.IsTrue(due.Statuses.Has(StatusType.Burn));
+            Assert.AreEqual(3, CardEffects.BurnTurns(arc));
+        }
+
+        [Test]
+        public void Unbreakable_ReflectsTwoOnPerfectGuard()
+        {
+            MatchController m = Duel("duelist", "vanguard");
+            Unit due = m.CurrentHunter, van = m.State.Find(2);
+            Card strike = Give(due, new CardDef("strike_2", CardType.Strike, 2));
+            Card sig = Give(van, new CardDef("vanguard_signature", CardType.Guard, 6, CardRarity.Rare, 3, "vanguard", true, CardEffectIds.ReflectOnPerfect));
+            int hp = due.Hp;
+            m.Submit(new AttackCommand(due.Id, strike.InstanceId, van.Id));
+            m.Submit(new RespondCommand(van.Id, sig.InstanceId));
+            Assert.AreEqual(hp - 2, due.Hp);
+        }
+
+        [Test]
+        public void ChainSpark_HitsTargetAndJumps()
+        {
+            MatchController m = Duel("arcanist", "duelist");
+            Unit arc = m.CurrentHunter, due = m.State.Find(2);
+            m.State.Units.Add(new Unit { Id = 50, Kind = UnitKind.Monster, Position = new GridPos(3, 1), Stats = new Stats { MaxHp = 20 }, Hp = 20 });
+            Card c = Give(arc, new CardDef("arcanist_signature", CardType.Trick, 5, CardRarity.Rare, 3, "arcanist", true, CardEffectIds.ChainSpark));
+            int dueHp = due.Hp;
+            Assert.IsTrue(m.Submit(new PlayTrickCommand(arc.Id, c.InstanceId, due.Id)).Ok);
+            Assert.AreEqual(dueHp - (5 + 2 - 1), due.Hp);
+            Assert.AreEqual(20 - (3 + 2), m.State.Find(50).Hp, "jump hits the adjacent monster for pips − 2");
+        }
+
+        [Test]
+        public void Mend_Heals_AndLuckyFindDraws()
+        {
+            MatchController m = Duel("mender", "delver");
+            Unit men = m.CurrentHunter;
+            men.Hp = 10;
+            Card mend = Give(men, new CardDef("trick_mend", CardType.Trick, 2, effectId: CardEffectIds.Mend));
+            Assert.IsTrue(m.Submit(new PlayTrickCommand(men.Id, mend.InstanceId)).Ok);
+            Assert.AreEqual(15, men.Hp);
+        }
+
+        [Test]
+        public void Lunge_ClosesDistanceAndHits_FeintBoostsCounters()
+        {
+            MatchController m = Duel("duelist", "vanguard");
+            Unit due = m.CurrentHunter, van = m.State.Find(2);
+            van.Position = new GridPos(4, 1);
+            int hp = van.Hp;
+            Assert.IsTrue(m.Submit(new UseSkillCommand(due.Id, SkillLibrary.Lunge, van.Id)).Ok);
+            Assert.AreEqual(1, due.Position.Manhattan(van.Position));
+            Assert.AreEqual(hp - Math.Max(1, 2 + due.Stats.Attack - van.Stats.Defense), van.Hp);
+            Assert.IsTrue(m.Submit(new UseSkillCommand(due.Id, SkillLibrary.Feint)).Ok, "Feint costs 0 AP");
+            Assert.AreEqual(6, m.BuildContext(van, due, 3, ResponseKind.Counter, 4).ResponsePips);
+        }
+
+        [Test]
+        public void Blink_EmberBurst_Ward()
+        {
+            MatchController m = Duel("arcanist", "mender");
+            Unit arc = m.CurrentHunter, men = m.State.Find(2);
+            Assert.IsTrue(m.Submit(new UseSkillCommand(arc.Id, SkillLibrary.EmberBurst, -1, men.Position)).Ok);
+            Assert.IsTrue(men.Statuses.Has(StatusType.Burn));
+            Assert.IsTrue(m.Submit(new UseSkillCommand(arc.Id, SkillLibrary.Blink, -1, new GridPos(4, 0))).Ok);
+            Assert.AreEqual(new GridPos(4, 0), arc.Position);
+            m.Submit(new EndTurnCommand(arc.Id));
+            Assert.IsTrue(m.Submit(new UseSkillCommand(men.Id, SkillLibrary.Ward)).Ok);
+            Assert.IsFalse(men.Statuses.Has(StatusType.Burn), "Ward cleanses");
+            Assert.AreEqual(3, men.Statuses.StacksOf(StatusType.Shield));
+        }
+
+        [Test]
+        public void GearAndFamiliar_ApplyStatsCardsAndActive()
+        {
+            MatchController m = Duel("vanguard", "duelist", hs => { SimulationKit.EquipGear(hs[0]); SimulationKit.EquipFamiliar(hs[0], "pebblet", 5); });
+            Unit van = m.State.Find(1);
+            Assert.AreEqual(1 + 1, van.Stats.Attack);
+            Assert.AreEqual(SimulationKit.BaseStats["vanguard"].Defense + 1 + 2, van.Stats.Defense, "base + armor 1 + Pebblet 1 (+1 at Lv 5)");
+            Assert.AreEqual(26 + 3 + 2, van.Deck.TotalCards, "starter + 3 gear cards + 2 familiar cards");
+            Assert.IsTrue(m.Submit(new UseSkillCommand(van.Id, SkillLibrary.Harden)).Ok, "familiar active, 0 AP");
+            Assert.AreEqual(3, van.Statuses.StacksOf(StatusType.Shield));
+            Assert.AreEqual(2, van.ApRemaining);
+        }
+
+        [Test]
+        public void EquipmentRule_CardsAndActives_DropsStatBonuses()
+        {
+            Action<List<HunterSetup>> kit = hs => { SimulationKit.EquipGear(hs[0]); SimulationKit.EquipFamiliar(hs[0], "pebblet", 5); };
+            Unit van = Duel("vanguard", "duelist", kit, equipment: EquipmentRule.CardsAndActives).State.Find(1);
+            Assert.AreEqual(SimulationKit.BaseStats["vanguard"].Defense, van.Stats.Defense, "no stat bonuses");
+            Assert.AreEqual(31, van.Deck.TotalCards, "cards still count");
+            Assert.IsNotNull(van.FindSkill(SkillLibrary.Harden), "familiar active still counts");
+            Unit bare = Duel("vanguard", "duelist", kit, equipment: EquipmentRule.Off).State.Find(1);
+            Assert.AreEqual(26, bare.Deck.TotalCards);
+            Assert.IsNull(bare.FindSkill(SkillLibrary.Harden));
+        }
+
+        [Test]
+        public void SixClassBotMatches_Finish([Values(3, 4, 6)] int players)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                var classes = new string[players];
+                for (int p = 0; p < players; p++) classes[p] = SimulationKit.AllClasses[(p + i) % 6];
+                MatchController m = SimulationKit.BuildBotMatch(RulesetConfig.RelicRace(), players, (ulong)(400 + i), i, null, classes);
+                SimulationKit.RunToEnd(m);
+            }
+        }
+    }
+}

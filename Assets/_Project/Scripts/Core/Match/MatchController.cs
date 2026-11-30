@@ -196,8 +196,11 @@ namespace Vaultbreakers.Core.Match
             }
 
             u.Cooldowns.Tick();
+            u.MovedThisTurn = false;
+            if (u.PassiveId == PassiveIds.TreasureSense) RevealCaches(u.Position, 4, u.Id);
             u.RelicTurnsHeld += u.CarriedRelics;
             u.ApRemaining = u.Statuses.Has(StatusType.Stun) ? 0 : u.Stats.ActionPoints + (u.Statuses.Has(StatusType.Haste) ? 1 : 0);
+            if (u.Statuses.Has(StatusType.Daze)) u.ApRemaining = Math.Max(0, u.ApRemaining - 1);
             u.Deck?.DrawUpTo(State.Rules.HandSize);
             return true;
         }
@@ -238,7 +241,7 @@ namespace Vaultbreakers.Core.Match
         private void FinishHunterTurn(Unit u, bool timedOut)
         {
             int brace = Math.Min(MaxBrace, Math.Max(0, u.ApRemaining));
-            if (brace > 0) u.Statuses.Apply(StatusType.Shield, brace, 1);
+            if (brace > 0) u.Statuses.Apply(StatusType.Shield, brace, 0); // until your next turn
             u.ApRemaining = 0;
             u.Deck?.TrimToLimitAuto();
             u.ConsecutiveTimeouts = timedOut ? u.ConsecutiveTimeouts + 1 : 0;
@@ -297,7 +300,7 @@ namespace Vaultbreakers.Core.Match
             if (m.Statuses.Has(StatusType.Stun) || MonsterBrain == null) return false;
 
             MonsterDecision d = MonsterBrain.Decide(State, m);
-            if (d.MoveTo.HasValue && !m.Statuses.Has(StatusType.Root))
+            if (d.MoveTo.HasValue && !m.Statuses.Has(StatusType.Root) && !m.Statuses.Has(StatusType.Daze))
             {
                 GridPos from = m.Position;
                 m.Position = d.MoveTo.Value;
@@ -586,6 +589,7 @@ namespace Vaultbreakers.Core.Match
             u.ApRemaining--;
             GridPos from = u.Position;
             u.Position = c.Destination;
+            u.MovedThisTurn = true;
             Bus.Publish(new CardPlayed { UnitId = u.Id, CardInstanceId = card.InstanceId, AsMovement = true });
             Bus.Publish(new UnitMoved { UnitId = u.Id, From = from, To = u.Position, Cost = cost });
 
@@ -609,17 +613,17 @@ namespace Vaultbreakers.Core.Match
             u.Deck.Play(card.InstanceId);
             u.ApRemaining--;
             Bus.Publish(new CardPlayed { UnitId = u.Id, CardInstanceId = card.InstanceId, AsMovement = false });
-            DeclareAttack(u, target, card.Def.Pips, card.InstanceId);
+            DeclareAttack(u, target, card.Def.Pips, card.InstanceId, card.Def.EffectId);
             // A bot defender may have countered and knocked the attacker out mid-turn.
             if (State.Phase == MatchPhase.HunterTurn && !u.IsActive) FinishHunterTurn(u, false);
             return CommandResult.Success;
         }
 
         /// <summary>Returns true if the match is now waiting for a human reaction.</summary>
-        private bool DeclareAttack(Unit attacker, Unit defender, int pips, int cardId)
+        private bool DeclareAttack(Unit attacker, Unit defender, int pips, int cardId, string effectId = null)
         {
             bool needsHumanResponse = defender.IsHunter && defender.Deck != null && !defender.IsBot && !defender.Statuses.Has(StatusType.Stun);
-            State.Pending = new PendingAttack { AttackerId = attacker.Id, DefenderId = defender.Id, StrikePips = pips, StrikeCardInstanceId = cardId };
+            State.Pending = new PendingAttack { AttackerId = attacker.Id, DefenderId = defender.Id, StrikePips = pips, StrikeCardInstanceId = cardId, StrikeEffectId = effectId };
             Bus.Publish(new AttackDeclared { AttackerId = attacker.Id, DefenderId = defender.Id, StrikePips = pips, AwaitingResponse = needsHumanResponse });
 
             if (needsHumanResponse)
@@ -630,6 +634,7 @@ namespace Vaultbreakers.Core.Match
 
             ResponseKind kind = ResponseKind.None;
             int responsePips = 0;
+            CardDef responseDef = null;
             if (!defender.IsHunter && defender.MonsterGuardPips > 0)
             {
                 kind = ResponseKind.Guard;
@@ -644,9 +649,10 @@ namespace Vaultbreakers.Core.Match
                     defender.Deck.Play(rc.InstanceId);
                     kind = CombatResolver.ResponseFor(rc.Def.Type);
                     responsePips = rc.Def.Pips;
+                    responseDef = rc.Def;
                 }
             }
-            ResolvePending(kind, responsePips);
+            ResolvePending(kind, responsePips, responseDef);
             return false;
         }
 
@@ -658,6 +664,7 @@ namespace Vaultbreakers.Core.Match
 
             ResponseKind kind = ResponseKind.None;
             int pips = 0;
+            CardDef responseDef = null;
             if (c.CardInstanceId >= 0)
             {
                 Card card = d.Deck.FindInHand(c.CardInstanceId);
@@ -665,11 +672,12 @@ namespace Vaultbreakers.Core.Match
                 d.Deck.Play(card.InstanceId);
                 kind = CombatResolver.ResponseFor(card.Def.Type);
                 pips = card.Def.Pips;
+                responseDef = card.Def;
             }
             d.ConsecutiveTimeouts = c.TimedOut ? d.ConsecutiveTimeouts + 1 : 0;
 
             bool wasWorldPhase = State.Find(State.Pending.AttackerId).Kind != UnitKind.Hunter;
-            ResolvePending(kind, pips);
+            ResolvePending(kind, pips, responseDef);
             if (State.Phase == MatchPhase.Ended) return CommandResult.Success;
 
             if (wasWorldPhase)
@@ -692,9 +700,9 @@ namespace Vaultbreakers.Core.Match
             {
                 Attacker = attacker.Stats,
                 Defender = defender.Stats,
-                StrikePips = strikePips,
+                StrikePips = AdjustedStrikePips(attacker, defender, strikePips),
                 Response = response,
-                ResponsePips = responsePips,
+                ResponsePips = AdjustedResponsePips(defender, response, responsePips),
                 AttackerOnHighGround = State.Map.Get(attacker.Position) == TileType.HighGround && State.Map.Get(defender.Position) != TileType.HighGround,
                 Flanking = CountHostilesAdjacent(defender, attacker) > 0,
                 DefenderMarked = defender.Statuses.Has(StatusType.Marked),
@@ -716,7 +724,7 @@ namespace Vaultbreakers.Core.Match
             return n;
         }
 
-        private void ResolvePending(ResponseKind kind, int responsePips)
+        private void ResolvePending(ResponseKind kind, int responsePips, CardDef responseDef = null)
         {
             PendingAttack p = State.Pending;
             State.Pending = null;
@@ -726,6 +734,82 @@ namespace Vaultbreakers.Core.Match
             Bus.Publish(new AttackResolved { AttackerId = a.Id, DefenderId = d.Id, Outcome = o });
             if (o.DamageToDefender > 0) ApplyDamage(d, o.DamageToDefender, a.Id);
             if (o.DamageToAttacker > 0) ApplyDamage(a, o.DamageToAttacker, d.Id);
+
+            // Card effects and passives that trigger off the exchange.
+            bool hit = o.DamageToDefender > 0 && !o.Evaded;
+            if (hit && d.IsActive && p.StrikeEffectId != null) CardEffects.OnStrikeHit(this, a, d, p.StrikeEffectId);
+            if (responseDef?.EffectId != null && d.IsActive) CardEffects.OnReaction(this, d, a, responseDef, o);
+            if (o.Countered && d.IsActive && d.PassiveId == PassiveIds.Riposte) d.Deck?.Draw(1);
+        }
+
+        /// <summary>Response pips after passives/statuses (Bulwark +1 Guard, Focus +2 Counter). Used by resolution AND previews.</summary>
+        public static int AdjustedResponsePips(Unit defender, ResponseKind kind, int pips)
+        {
+            if (kind == ResponseKind.Guard && defender.PassiveId == PassiveIds.Bulwark) pips += 1;
+            if (kind == ResponseKind.Counter && defender.Statuses.Has(StatusType.Focus)) pips += 2;
+            return pips;
+        }
+
+        /// <summary>Strike pips after passives (Ranger Steady Aim +1 if stationary; −1 point-blank).</summary>
+        public static int AdjustedStrikePips(Unit attacker, Unit defender, int pips)
+        {
+            if (attacker.PassiveId == PassiveIds.SteadyAim)
+            {
+                if (!attacker.MovedThisTurn) pips += 1;
+                if (attacker.Position.Manhattan(defender.Position) == 1) pips = Math.Max(1, pips - 1);
+            }
+            return pips;
+        }
+
+        // ------------------------------------------------------------------ shared helpers for effects
+
+        /// <summary>Heal with Mender Lifebond (+1 to the healer when healing someone else).</summary>
+        internal void Heal(Unit healer, Unit target, int amount)
+        {
+            if (target == null || !target.IsActive || amount <= 0) return;
+            int before = target.Hp;
+            target.Hp = Math.Min(target.Stats.MaxHp, target.Hp + amount);
+            Bus.Publish(new UnitHealed { UnitId = target.Id, Amount = target.Hp - before, HpAfter = target.Hp });
+            if (healer != null && healer != target && healer.PassiveId == PassiveIds.Lifebond && healer.IsActive)
+                healer.Hp = Math.Min(healer.Stats.MaxHp, healer.Hp + 1);
+        }
+
+        /// <summary>Moves hidden caches within <paramref name="radius"/> onto the board as ground loot.</summary>
+        internal int RevealCaches(GridPos center, int radius, int revealerId)
+        {
+            int n = 0;
+            List<GridPos> keys = null;
+            foreach (GridPos p in State.HiddenCaches.Keys)
+                if (p.Manhattan(center) <= radius) (keys ??= new List<GridPos>()).Add(p);
+            if (keys == null) return 0;
+            foreach (GridPos p in keys)
+            {
+                List<LootItem> items = State.HiddenCaches[p];
+                State.HiddenCaches.Remove(p);
+                if (!State.GroundLoot.TryGetValue(p, out List<LootItem> pile)) State.GroundLoot[p] = pile = new List<LootItem>();
+                pile.AddRange(items);
+                Bus.Publish(new CacheRevealed { Position = p, RevealerId = revealerId, ContainsEgg = items.Exists(i => i.IsEgg) });
+                n++;
+            }
+            return n;
+        }
+
+        internal CommandResult HandleTrick(PlayTrickCommand c)
+        {
+            CommandResult v = ValidateActor(c, out Unit u, 1);
+            if (!v.Ok) return v;
+            Card card = u.Deck.FindInHand(c.CardInstanceId);
+            if (card == null || card.Def.Type != CardType.Trick) return CommandResult.Fail("need a Trick card");
+            if (string.IsNullOrEmpty(card.Def.EffectId)) return CommandResult.Fail("this Trick has no effect (play it for movement)");
+            CommandResult r = CardEffects.PlayTrick(this, u, card, c);
+            if (!r.Ok) return r;
+            u.Deck.Play(card.InstanceId);
+            u.ApRemaining--;
+            Bus.Publish(new CardPlayed { UnitId = u.Id, CardInstanceId = card.InstanceId, AsMovement = false });
+            Bus.Publish(new TrickPlayed { UnitId = u.Id, EffectId = card.Def.EffectId, TargetId = c.TargetId });
+            if (CheckVictory()) return CommandResult.Success;
+            if (State.Phase == MatchPhase.HunterTurn && !u.IsActive) FinishHunterTurn(u, false);
+            return CommandResult.Success;
         }
 
         /// <summary>Returns true if the unit was knocked out.</summary>

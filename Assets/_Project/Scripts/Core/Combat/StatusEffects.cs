@@ -16,7 +16,9 @@ namespace Vaultbreakers.Core.Combat
         Shield,   // absorbs N damage; stacks additively
         Haste,    // +1 AP
         Regen,    // heal 2 at turn start
-        Greed     // risk/reward: +1 loot roll per chest, +1 damage taken per hit
+        Greed,    // risk/reward: +1 loot roll per chest, +1 damage taken per hit
+        Focus,    // Duelist Feint: Counter cards +2 pips until your next turn
+        Daze      // −1 AP on your next turn (monsters: can't move). Shield Bash's effect — replaces Stun in PvP (docs/12)
     }
 
     public enum StackRule : byte { Refresh, Stack, Ignore }
@@ -52,7 +54,9 @@ namespace Vaultbreakers.Core.Combat
             StackRule.Stack,   // Shield
             StackRule.Refresh, // Haste
             StackRule.Refresh, // Regen
-            StackRule.Refresh  // Greed
+            StackRule.Refresh, // Greed
+            StackRule.Refresh, // Focus
+            StackRule.Refresh  // Daze
         };
 
         private const int MaxStacks = 5;
@@ -99,7 +103,7 @@ namespace Vaultbreakers.Core.Combat
         }
 
         public static bool IsHarmful(StatusType t) =>
-            t != StatusType.Shield && t != StatusType.Haste && t != StatusType.Regen && t != StatusType.Greed;
+            t != StatusType.Shield && t != StatusType.Haste && t != StatusType.Regen && t != StatusType.Greed && t != StatusType.Focus;
 
         /// <summary>Called at the start of the owner's turn. Applies DoT/HoT and decrements durations.</summary>
         public StatusTickResult TickTurnStart()
@@ -113,16 +117,18 @@ namespace Vaultbreakers.Core.Combat
                 else if (s.Type == StatusType.Burn) dmg += 2;
                 else if (s.Type == StatusType.Regen) heal += 2;
 
-                if (s.RemainingTurns > 0)
+                // Duration = how many of the owner's turn starts the status survives INTO.
+                //   0 → "until your next turn" (Brace, Rally, Feint): removed at that turn start.
+                //   1 → affects exactly one of your turns (Stun 1 = lose one turn, Root 1 = one rooted turn).
+                //  -1 → permanent until removed.
+                // (Fixed: previously 1-turn debuffs expired at the very turn start they were meant to affect.)
+                if (s.RemainingTurns == 0)
                 {
-                    s.RemainingTurns--;
-                    if (s.RemainingTurns == 0)
-                    {
-                        if (s.Type == StatusType.Stun) _stunImmunityTurns = 2;
-                        _list.RemoveAt(i);
-                        continue;
-                    }
+                    if (s.Type == StatusType.Stun) _stunImmunityTurns = 2;
+                    _list.RemoveAt(i);
+                    continue;
                 }
+                if (s.RemainingTurns > 0) s.RemainingTurns--;
                 _list[i] = s;
             }
             return new StatusTickResult(dmg, heal);

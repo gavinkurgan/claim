@@ -37,6 +37,8 @@ namespace Vaultbreakers.Runtime.Flow
         [SerializeField] private Button timerButton;
         [SerializeField] private TMP_Text wavesLabel;
         [SerializeField] private Button wavesButton;
+        [SerializeField] private TMP_Text equipmentLabel;
+        [SerializeField] private Button equipmentButton;
         [SerializeField] private Button fillBotsButton;
         [SerializeField] private Button startButton;
         [SerializeField] private TMP_Text startWarning;
@@ -55,6 +57,7 @@ namespace Vaultbreakers.Runtime.Flow
         private TimeLimitChoice _timeLimit = TimeLimitChoice.PursuersSuddenDeath;
         private int _timer;
         private bool _waves = true;
+        private int _equipmentOverride = -1; // -1 = preset default (Rivalry: Cards & actives, co-op: Full)
 
         private void Awake()
         {
@@ -78,6 +81,7 @@ namespace Vaultbreakers.Runtime.Flow
             timeLimitButton.onClick.AddListener(() => { _timeLimit = (TimeLimitChoice)(((int)_timeLimit + 1) % 3); Refresh(); });
             timerButton.onClick.AddListener(() => { _timer = (_timer + 1) % TimerPresets.Length; Refresh(); });
             wavesButton.onClick.AddListener(() => { _waves = !_waves; Refresh(); });
+            equipmentButton.onClick.AddListener(() => { _equipmentOverride = _equipmentOverride >= 2 ? -1 : _equipmentOverride + 1; Refresh(); });
             fillBotsButton.onClick.AddListener(FillBots);
             startButton.onClick.AddListener(StartMatch);
 
@@ -132,6 +136,9 @@ namespace Vaultbreakers.Runtime.Flow
                 : _timeLimit == TimeLimitChoice.Pursuers ? "Time limit: Reclaimers" : "Time limit: Vault collapse");
             timerLabel.SetText($"Decision timer: {TimerPresets[_timer]}");
             wavesLabel.SetText(_waves ? "Dread waves: On (monsters escalate)" : "Dread waves: Off");
+            EquipmentRule eq = _equipmentOverride < 0 && _presets.Count > 0 ? Preset.config.Equipment : (EquipmentRule)Mathf.Max(0, _equipmentOverride);
+            equipmentLabel.SetText(eq == EquipmentRule.Full ? "Gear & familiars: Full power"
+                : eq == EquipmentRule.CardsAndActives ? "Gear & familiars: Cards & abilities only (fair)" : "Gear & familiars: Off (starter kits)");
 
             string reason = _presets.Count == 0 ? "No rulesets in the GameDatabase."
                 : LobbyRules.CanStart(Preset.config.Family, _seats.OccupiedCount, _seats.HumanCount);
@@ -146,6 +153,7 @@ namespace Vaultbreakers.Runtime.Flow
             rules.TimeLimit = _timeLimit == TimeLimitChoice.Collapse ? TimeLimitRule.Collapse : TimeLimitRule.Pursuers;
             rules.OvertimeSuddenDeath = _timeLimit == TimeLimitChoice.PursuersSuddenDeath;
             rules.DreadWaves = _waves;
+            if (_equipmentOverride >= 0) rules.Equipment = (EquipmentRule)_equipmentOverride;
             ApplyTimerPreset(rules.Timer, _timer);
 
             var ids = new List<string>(); var bots = new List<bool>(); var levels = new List<BotDifficulty>();

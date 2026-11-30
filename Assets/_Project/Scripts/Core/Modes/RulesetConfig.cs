@@ -38,6 +38,14 @@ namespace Vaultbreakers.Core.Modes
                    // a hard cap still collapses the vault so matches always end
     }
 
+    /// <summary>How much of a hunter's progression (gear + familiar) counts in this match.</summary>
+    public enum EquipmentRule : byte
+    {
+        Full,            // stats, granted cards, familiar passive + active
+        CardsAndActives, // gear/familiar CARDS and the familiar's active only; no stat bonuses
+        Off              // starter kits only (pure skill)
+    }
+
     public enum DeckFormat : byte { Sealed, Standard, Open }
 
     public enum TimeoutPolicy : byte
@@ -97,7 +105,8 @@ namespace Vaultbreakers.Core.Modes
         public int HandSize = 5;
         public bool PersistentCampaign = false;
         public int DifficultyTier = 1;
-        public bool LevelSync = true;   // Rivalry: normalise stats so friends of different levels can play
+        public bool LevelSync = true;
+        public EquipmentRule Equipment = EquipmentRule.Full;   // Rivalry: normalise stats so friends of different levels can play
         public TimerConfig Timer = new TimerConfig();
 
         public bool IsCompetitive => Family == ModeFamily.Rivalry;
@@ -118,7 +127,7 @@ namespace Vaultbreakers.Core.Modes
         {
             Id = "rivalry.grab_and_escape", Family = ModeFamily.Rivalry, Victory = VictoryCondition.RelicEscape,
             RelicTarget = 2, DreadMax = 20, PvpAttacks = true, AllowSteal = true, Loot = LootOwnership.Individual,
-            Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true
+            Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true, Equipment = EquipmentRule.CardsAndActives
         };
 
         /// <summary>Evaluated alternative to Relic Race: first to hold N relics wins on the spot. See docs/08.</summary>
@@ -126,7 +135,7 @@ namespace Vaultbreakers.Core.Modes
         {
             Id = "rivalry.relic_grab", Family = ModeFamily.Rivalry, Victory = VictoryCondition.RelicGrab,
             RelicTarget = 2, DreadMax = 20, PvpAttacks = true, AllowSteal = true, Loot = LootOwnership.Individual,
-            Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true
+            Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true, Equipment = EquipmentRule.CardsAndActives
         };
 
         /// <summary>Evaluated hybrid: grab N relics, then extract them in one run while Marked. See docs/08.</summary>
@@ -134,7 +143,7 @@ namespace Vaultbreakers.Core.Modes
         {
             Id = "rivalry.heist", Family = ModeFamily.Rivalry, Victory = VictoryCondition.RelicHeist,
             RelicTarget = 2, DreadMax = 20, PvpAttacks = true, AllowSteal = true, Loot = LootOwnership.Individual,
-            Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true
+            Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true, Equipment = EquipmentRule.CardsAndActives
         };
 
         /// <summary>Grab & Hold: hold N relics through one full round of rival turns (Marked while holding). See docs/08.</summary>
@@ -142,14 +151,14 @@ namespace Vaultbreakers.Core.Modes
         {
             Id = "rivalry.relic_race", Family = ModeFamily.Rivalry, Victory = VictoryCondition.RelicHold,
             RelicTarget = 2, DreadMax = 20, PvpAttacks = true, AllowSteal = true, Loot = LootOwnership.Individual,
-            Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true
+            Knockout = KnockoutRule.DropLootAndRespawn, Decks = DeckFormat.Standard, LevelSync = true, Equipment = EquipmentRule.CardsAndActives
         };
 
         public static RulesetConfig Bounty() => new RulesetConfig
         {
             Id = "rivalry.bounty", Family = ModeFamily.Rivalry, Victory = VictoryCondition.HighestBankedValue,
             PvpAttacks = true, AllowSteal = true, Loot = LootOwnership.Individual,
-            Knockout = KnockoutRule.DropLootAndRespawn, DreadMax = 14
+            Knockout = KnockoutRule.DropLootAndRespawn, DreadMax = 14, Equipment = EquipmentRule.CardsAndActives
         };
 
         public static RulesetConfig Expedition() => new RulesetConfig

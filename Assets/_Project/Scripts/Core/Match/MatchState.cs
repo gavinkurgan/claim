@@ -44,6 +44,9 @@ namespace Vaultbreakers.Core.Match
         public int HoldWitnessMask;
         public bool IsPursuer;
         public bool IsElite;
+        public string PassiveId;      // class passive (PassiveIds)
+        public bool MovedThisTurn;    // Ranger Steady Aim
+        public string FamiliarId;     // equipped familiar (its active is in Skills)
         public int RelicTurnsHeld;    // Σ relics carried at each of this hunter's turn starts (final collapse tie-break)        // overtime hunter-killer: chases the relic leader, captures relics on KO   // Grab & Hold: seats that have started a turn since this hunter began holding
         public readonly StatusContainer Statuses = new StatusContainer();
         public readonly List<LootItem> Carried = new List<LootItem>(4);
@@ -69,6 +72,7 @@ namespace Vaultbreakers.Core.Match
         public int DefenderId;
         public int StrikePips;
         public int StrikeCardInstanceId; // -1 for monster world-deck strikes
+        public string StrikeEffectId;    // on-hit card effect (CardEffects)
     }
 
     public enum MatchPhase : byte { NotStarted, HunterTurn, AwaitingReaction, WorldPhase, Ended }
@@ -81,6 +85,8 @@ namespace Vaultbreakers.Core.Match
         public GameRandom Rng;
         public readonly List<Unit> Units = new List<Unit>(32);
         public readonly Dictionary<GridPos, List<LootItem>> GroundLoot = new Dictionary<GridPos, List<LootItem>>();
+        /// <summary>Hidden caches: invisible until revealed (Scan, Hawk Eye, Seek, Delver's Treasure Sense). Eggs live here.</summary>
+        public readonly Dictionary<GridPos, List<LootItem>> HiddenCaches = new Dictionary<GridPos, List<LootItem>>();
         public readonly List<int> SeatOrder = new List<int>(6); // hunter unit ids by seat
         public int[] BankedValue = new int[6];
         public int[] BankedRelics = new int[6];

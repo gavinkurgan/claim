@@ -279,7 +279,177 @@ namespace Vaultbreakers.Core.AI
             SkillDef rally = Ready(u, SkillLibrary.Rally);
             if (rally != null && u.ApRemaining == 1 && !u.Statuses.Has(StatusType.Shield) && NearestHostileDistance(s, u) <= 2)
                 return new UseSkillCommand(u.Id, rally.Id);
+
+            return TryClassSkill(s, u, hasRelic) ?? TryFamiliar(s, u) ?? TryTrick(s, u, hasRelic);
+        }
+
+        /// <summary>The single most valuable rival to disrupt: the Marked/relic-holding hunter (or relic-carrying pursuer).</summary>
+        private static Unit PriorityTarget(MatchState s, Unit u, int range)
+        {
+            Unit best = null;
+            foreach (Unit o in s.Units)
+            {
+                if (!o.IsActive || !s.AreHostile(u, o) || o.CarriedRelics == 0 || o.Position.Manhattan(u.Position) > range) continue;
+                if (best == null || o.CarriedRelics > best.CarriedRelics) best = o;
+            }
+            return best;
+        }
+
+        private static Unit AnyHostileWithin(MatchState s, Unit u, int range)
+        {
+            Unit best = null;
+            foreach (Unit o in s.Units)
+                if (o.IsActive && s.AreHostile(u, o) && o.Position.Manhattan(u.Position) <= range && (best == null || o.Hp < best.Hp)) best = o;
+            return best;
+        }
+
+        private GameCommand TryClassSkill(MatchState s, Unit u, bool hasRelic)
+        {
+            bool hurt = u.Hp * 10 < u.Stats.MaxHp * 6;
+
+            SkillDef mend = Ready(u, SkillLibrary.MendSkill);
+            if (mend != null && hurt) return new UseSkillCommand(u.Id, mend.Id);
+
+            SkillDef ward = Ready(u, SkillLibrary.Ward);
+            if (ward != null && (HasHarmful(u) || (hasRelic && NearestThreatDistance(s, u, u.Position) <= 2))) return new UseSkillCommand(u.Id, ward.Id);
+
+            SkillDef feint = Ready(u, SkillLibrary.Feint);
+            if (feint != null && !u.Statuses.Has(StatusType.Focus) && NearestThreatDistance(s, u, u.Position) <= 4 && HasCard(u, CardType.Counter))
+                return new UseSkillCommand(u.Id, feint.Id);
+
+            SkillDef lunge = Ready(u, SkillLibrary.Lunge);
+            if (lunge != null)
+            {
+                Unit t = PriorityTarget(s, u, lunge.Range);
+                if (t != null) return new UseSkillCommand(u.Id, lunge.Id, t.Id);
+            }
+
+            SkillDef snare = Ready(u, SkillLibrary.SnareShot);
+            if (snare != null)
+            {
+                Unit t = PriorityTarget(s, u, snare.Range);
+                if (t != null && !t.Statuses.Has(StatusType.Root)) return new UseSkillCommand(u.Id, snare.Id, t.Id);
+            }
+
+            SkillDef hawk = Ready(u, SkillLibrary.HawkEye);
+            if (hawk != null)
+            {
+                Unit t = PriorityTarget(s, u, hawk.Range);
+                if (t != null && !t.Statuses.Has(StatusType.Marked)) return new UseSkillCommand(u.Id, hawk.Id, t.Id);
+            }
+
+            SkillDef ember = Ready(u, SkillLibrary.EmberBurst);
+            if (ember != null)
+            {
+                Unit t = PriorityTarget(s, u, ember.Range) ?? (hasRelic ? null : AnyHostileWithin(s, u, 1));
+                if (t != null) return new UseSkillCommand(u.Id, ember.Id, -1, t.Position);
+            }
+
+            SkillDef blink = Ready(u, SkillLibrary.Blink);
+            if (blink != null && hasRelic && NearestThreatDistance(s, u, u.Position) <= 1)
+            {
+                GridPos? dest = null;
+                int bestScore = int.MinValue;
+                for (int dy = -blink.Range; dy <= blink.Range; dy++)
+                    for (int dx = -blink.Range; dx <= blink.Range; dx++)
+                    {
+                        var p = new GridPos(u.Position.X + dx, u.Position.Y + dy);
+                        if (Math.Abs(dx) + Math.Abs(dy) > blink.Range || p == u.Position || !s.Map.IsWalkable(p) || s.UnitAt(p) != null) continue;
+                        int score = NearestThreatDistance(s, u, p);
+                        if (score > bestScore) { bestScore = score; dest = p; }
+                    }
+                if (dest.HasValue) return new UseSkillCommand(u.Id, blink.Id, -1, dest.Value);
+            }
             return null;
+        }
+
+        private GameCommand TryFamiliar(MatchState s, Unit u)
+        {
+            SkillDef harden = Ready(u, SkillLibrary.Harden);
+            if (harden != null && NearestThreatDistance(s, u, u.Position) <= 2 && !u.Statuses.Has(StatusType.Shield)) return new UseSkillCommand(u.Id, harden.Id);
+            SkillDef puff = Ready(u, SkillLibrary.CinderPuff);
+            if (puff != null && NearestHostileDistance(s, u) == 1) return new UseSkillCommand(u.Id, puff.Id);
+            SkillDef seek = Ready(u, SkillLibrary.Seek);
+            if (seek != null) return new UseSkillCommand(u.Id, seek.Id); // free; caches are worth finding
+            SkillDef grasp = Ready(u, SkillLibrary.MireGrasp);
+            if (grasp != null)
+            {
+                Unit t = PriorityTarget(s, u, 1) ?? AnyHostileWithin(s, u, 1);
+                if (t != null && t.IsHunter) return new UseSkillCommand(u.Id, grasp.Id, t.Id);
+            }
+            return null;
+        }
+
+        /// <summary>Tricks with an effect are played for it when the situation fits; otherwise they stay movement cards.</summary>
+        private GameCommand TryTrick(MatchState s, Unit u, bool hasRelic)
+        {
+            IReadOnlyList<Card> hand = u.Deck.Hand;
+            bool hurt = u.Hp * 10 < u.Stats.MaxHp * 6;
+            for (int i = 0; i < hand.Count; i++)
+            {
+                Card c = hand[i];
+                if (c.Def.Type != CardType.Trick || c.Def.EffectId == null) continue;
+                switch (c.Def.EffectId)
+                {
+                    case CardEffectIds.Mend:
+                        if (hurt) return new PlayTrickCommand(u.Id, c.InstanceId, u.Id);
+                        break;
+                    case CardEffectIds.Snare:
+                    {
+                        Unit t = PriorityTarget(s, u, 3);
+                        if (t != null && !t.Statuses.Has(StatusType.Root)) return new PlayTrickCommand(u.Id, c.InstanceId, t.Id);
+                        break;
+                    }
+                    case CardEffectIds.Ember:
+                    {
+                        Unit t = PriorityTarget(s, u, 2);
+                        if (t != null) return new PlayTrickCommand(u.Id, c.InstanceId, t.Id);
+                        break;
+                    }
+                    case CardEffectIds.ChainSpark:
+                    {
+                        Unit t = PriorityTarget(s, u, 2) ?? AnyHostileWithin(s, u, 2);
+                        if (t != null && (t.CarriedRelics > 0 || t.Hp <= c.Def.Pips + u.Stats.Attack)) return new PlayTrickCommand(u.Id, c.InstanceId, t.Id);
+                        break;
+                    }
+                    case CardEffectIds.LuckyFind:
+                        if (u.ApRemaining >= 2) return new PlayTrickCommand(u.Id, c.InstanceId);
+                        break;
+                    case CardEffectIds.Scan:
+                        // Bots may "know" a cache is nearby (simulation shortcut); humans scan on a hunch.
+                        if (CacheWithin(s, u.Position, 5) && u.ApRemaining >= 2) return new PlayTrickCommand(u.Id, c.InstanceId);
+                        break;
+                    case CardEffectIds.LootMagnet:
+                        if (u.Carried.Count < u.Stats.Carry && TreasureWithin(s, u.Position, 2)) return new PlayTrickCommand(u.Id, c.InstanceId);
+                        break;
+                }
+            }
+            return null;
+        }
+
+        private static bool CacheWithin(MatchState s, GridPos p, int r)
+        {
+            foreach (GridPos c in s.HiddenCaches.Keys) if (c.Manhattan(p) <= r) return true;
+            return false;
+        }
+
+        private static bool TreasureWithin(MatchState s, GridPos p, int r)
+        {
+            foreach (KeyValuePair<GridPos, List<LootItem>> pile in s.GroundLoot)
+                if (pile.Key.Manhattan(p) <= r && pile.Key != p && pile.Value.Exists(i => !i.IsRelic)) return true;
+            return false;
+        }
+
+        private static bool HasHarmful(Unit u)
+        {
+            foreach (StatusInstance st in u.Statuses.All) if (StatusContainer.IsHarmful(st.Type) && st.Type != StatusType.Marked) return true;
+            return false;
+        }
+
+        private static bool HasCard(Unit u, CardType t)
+        {
+            foreach (Card c in u.Deck.Hand) if (c.Def.Type == t) return true;
+            return false;
         }
 
         private static bool PileHasRelic(List<LootItem> pile)
