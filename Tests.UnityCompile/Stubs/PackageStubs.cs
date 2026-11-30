@@ -181,3 +181,17 @@ namespace UnityEngine.AddressableAssets
         public enum MergeMode { None, UseFirst, Union, Intersection }
     }
 }
+
+// ---- URP (com.unity.render-pipelines.universal): only the members RenderPipelineSetup uses
+namespace UnityEngine.Rendering.Universal
+{
+    public abstract class ScriptableRendererData : ScriptableObject { }
+    public class UniversalRendererData : ScriptableRendererData { }
+    public class UniversalRenderPipelineAsset : UnityEngine.Rendering.RenderPipelineAsset
+    {
+        public static UniversalRenderPipelineAsset Create(ScriptableRendererData rendererData = null) => throw null;
+        public float shadowDistance { get; set; }
+        public int msaaSampleCount { get; set; }
+        public override UnityEngine.Rendering.RenderPipeline CreatePipeline() => throw null; // reference assembly exposes it as public
+    }
+}

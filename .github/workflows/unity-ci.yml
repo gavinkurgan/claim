@@ -1,7 +1,8 @@
 # Authoritative Unity check: real editor (GameCI Docker image) compiles every assembly and runs the EditMode tests.
 # Needs repository secrets UNITY_LICENSE (contents of your .ulf), UNITY_EMAIL, UNITY_PASSWORD — a free Personal
 # license works. Without them the job prints a notice and skips (it never fails the build for lack of a license).
-# Editor version comes from ProjectSettings/ProjectVersion.txt.
+# Editor version comes from ProjectSettings/ProjectVersion.txt (6000.6.11f1). If GameCI has not published an image
+# for that exact version yet, set `unityVersion:` below to the nearest available 6000.6.x.
 name: Unity CI
 on:
   push:

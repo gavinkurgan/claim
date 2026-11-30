@@ -57,7 +57,7 @@ dotnet test Tests.DotNet --filter "FullyQualifiedName~RosterEvaluation" --logger
 The same test files run in Unity's Test Runner (EditMode).
 
 ## Open in Unity (playable greybox)
-1. `git lfs install`, then add this folder in Unity Hub with **Unity 6** (accept the Input System backend prompt).
+1. `git lfs install`, then add this folder in Unity Hub with **Unity 6000.6.11f1** (accept the Input System backend prompt).
 2. Menu **Vaultbreakers → Build Prototype Scenes** (run twice on first use: it imports TextMeshPro essentials).
 3. Open `Assets/_Project/Scenes/Boot.unity` → Play → Lobby → Fill with bots → Start.
 
