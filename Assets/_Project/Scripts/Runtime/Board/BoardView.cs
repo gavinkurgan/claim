@@ -41,6 +41,9 @@ namespace Vaultbreakers.Runtime.Board
         /// <summary>Big centre-screen banners (UI subscribes): Dread waves, Reclaimers incoming / released, relics reclaimed.</summary>
         public event System.Action<string> Announce;
 
+        /// <summary>Both committed cards flip at once (UI shows them side by side, then the hit/evade plays).</summary>
+        public event System.Action<ExchangeRevealed> Reveal;
+
         public void Construct(MatchController match, AssetService assets)
         {
             _match = match;
@@ -48,6 +51,7 @@ namespace Vaultbreakers.Runtime.Board
             match.Bus.Subscribe<UnitMoved>(e => _presentation.Enqueue(AnimateMove(e)));
             match.Bus.Subscribe<UnitDamaged>(e => _presentation.Enqueue(Flash(e.UnitId)));
             match.Bus.Subscribe<UnitKnockedOut>(e => _presentation.Enqueue(KnockOut(e.UnitId)));
+            match.Bus.Subscribe<ExchangeRevealed>(e => _presentation.Enqueue(Flip(e)));
             match.Bus.Subscribe<AttackResolved>(e => _presentation.Enqueue(Wait(0.25f)));
             match.Bus.Subscribe<DreadWave>(e => _presentation.Enqueue(Banner($"The vault stirs… {e.Spawned} monsters emerge", 1.2f)));
             match.Bus.Subscribe<PursuersIncoming>(e => _presentation.Enqueue(Banner("The Reclaimers are coming — next round!", 1.8f)));
@@ -125,6 +129,12 @@ namespace Vaultbreakers.Runtime.Board
         }
 
         private static IEnumerator Wait(float s) { yield return new WaitForSeconds(s); }
+
+        private IEnumerator Flip(ExchangeRevealed e)
+        {
+            Reveal?.Invoke(e);
+            yield return new WaitForSeconds(1.4f); // both cards face-up long enough to read across the room
+        }
 
         /// <summary>Holds the presentation queue so a banner (and its siren/camera cut, wired in the UI) can't be missed.</summary>
         private IEnumerator Banner(string text, float seconds)

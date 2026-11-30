@@ -106,7 +106,12 @@ namespace Vaultbreakers.Core.Modes
         public bool PersistentCampaign = false;
         public int DifficultyTier = 1;
         public bool LevelSync = true;
-        public EquipmentRule Equipment = EquipmentRule.Full;   // Rivalry: normalise stats so friends of different levels can play
+        public EquipmentRule Equipment = EquipmentRule.Full;
+        /// <summary>
+        /// Hidden-commit exchanges: the attacker's Strike value stays secret until the defender has committed a reaction,
+        /// then both reveal at once (bluffing; Counter becomes a real bet). Monster strikes are hidden too. docs/14.
+        /// </summary>
+        public bool HiddenCommit = true;   // Rivalry: normalise stats so friends of different levels can play
         public TimerConfig Timer = new TimerConfig();
 
         public bool IsCompetitive => Family == ModeFamily.Rivalry;

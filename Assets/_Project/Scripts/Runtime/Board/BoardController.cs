@@ -18,7 +18,7 @@ namespace Vaultbreakers.Runtime.Board
     /// </summary>
     public sealed class BoardController : MonoBehaviour
     {
-        public enum Mode { Idle, Move, Strike, SkillTarget }
+        public enum Mode { Idle, Move, Strike, SkillTarget, AttackTarget }
 
         [SerializeField] private MatchRunner runner;
         [SerializeField] private Camera worldCamera;
@@ -34,6 +34,8 @@ namespace Vaultbreakers.Runtime.Board
         [SerializeField] private InputActionReference toggleMoveAction;
         [SerializeField] private InputActionReference skill1;
         [SerializeField] private InputActionReference skill2;
+        [SerializeField] private InputActionReference attack;   // hidden-commit: pick a target first, the card is chosen secretly
+        [SerializeField] private ExchangeController exchange;
 
         private readonly List<GridPos> _reach = new List<GridPos>(64);
         private readonly HashSet<GridPos> _valid = new HashSet<GridPos>();
@@ -54,6 +56,7 @@ namespace Vaultbreakers.Runtime.Board
             Bind(confirm, OnConfirm); Bind(cancel, _ => Clear()); Bind(endTurn, OnEndTurn);
             Bind(interact, OnInteract); Bind(toggleMoveAction, OnToggle);
             Bind(skill1, ctx => OnSkill(ctx, 0)); Bind(skill2, ctx => OnSkill(ctx, 1));
+            Bind(attack, OnAttack);
             point?.action.Enable(); navigate?.action.Enable();
             runner.DecisionChanged += OnDecision;
         }
@@ -96,6 +99,22 @@ namespace Vaultbreakers.Runtime.Board
             if (_selected.Def.Type != CardType.Strike) return; // only Strikes have an on-board action in the MVP
             Current = Current == Mode.Move ? Mode.Strike : Mode.Move;
             RefreshTargets(actor);
+        }
+
+        /// <summary>Hidden-commit attack: highlight targets in range; the Strike card is picked later in a SecretCommitPanel.</summary>
+        private void OnAttack(InputAction.CallbackContext ctx)
+        {
+            if (!TryActor(ctx, out Unit actor) || exchange == null || exchange.Busy || actor.ApRemaining < 1) return;
+            bool hasStrike = false;
+            foreach (Card c in actor.Deck.Hand) if (c.Def.Type == CardType.Strike) hasStrike = true;
+            if (!hasStrike) { Toast?.Invoke("no Strike cards in hand"); return; }
+            _selected = null;
+            _selectedSkill = null;
+            Current = Mode.AttackTarget;
+            _valid.Clear();
+            foreach (Unit o in Match.State.Units)
+                if (o.IsActive && Match.State.AreHostile(actor, o) && o.Position.Manhattan(actor.Position) <= actor.AttackRange) _valid.Add(o.Position);
+            ShowHighlights();
         }
 
         private void OnSkill(InputAction.CallbackContext ctx, int index)
@@ -154,6 +173,10 @@ namespace Vaultbreakers.Runtime.Board
             {
                 case Mode.Move: Submit(new MoveCommand(actor.Id, _selected.InstanceId, _cursorPos)); break;
                 case Mode.Strike: if (target != null) Submit(new AttackCommand(actor.Id, _selected.InstanceId, target.Id)); break;
+                case Mode.AttackTarget:
+                    if (target != null) exchange.BeginAttack(actor, target); // secret card choice happens in the commit panels
+                    Clear();
+                    break;
                 case Mode.SkillTarget:
                     Submit(_selectedSkill.Target == SkillTarget.Tile
                         ? new UseSkillCommand(actor.Id, _selectedSkill.Id, -1, _cursorPos)

@@ -697,31 +697,56 @@ namespace Vaultbreakers.Core.AI
                 return pick >= 0 && h[pick].Def.IsReaction ? h[pick].InstanceId : -1;
             }
             Unit a = s.Find(attack.AttackerId);
-            var baseCtx = new AttackContext
-            {
-                Attacker = a.Stats, Defender = d.Stats, StrikePips = attack.StrikePips,
-                DefenderMarked = d.Statuses.Has(StatusType.Marked), AttackerBlind = a.Statuses.Has(StatusType.Blind),
-                DefenderBurning = d.Statuses.Has(StatusType.Burn), DefenderGreedy = d.Statuses.Has(StatusType.Greed)
-            };
-
-            baseCtx.Response = ResponseKind.None;
             int shield = d.Statuses.StacksOf(StatusType.Shield);
-            float bestScore = Score(CombatResolver.Resolve(baseCtx), 0, shield, d.Hp);
-            int bestCard = -1;
 
+            // Open exchanges: the exact strike is known. Hidden-commit: reason over what the attacker could have played,
+            // using only publicly countable cards (decklist minus seen cards), never the attacker's real hand.
+            bool hidden = s.Rules.HiddenCommit;
+            int total = 0;
+            if (hidden)
+            {
+                if (a.Deck != null) total = a.Deck.UnseenPips(CardType.Strike, _pipHist);
+                if (total == 0) { for (int p = 1; p <= 6; p++) _pipHist[p] = 1; total = 6; }
+            }
+
+            float bestScore = ExpectedScore(s, a, d, attack, hidden, total, ResponseKind.None, 0, shield);
+            int bestCard = -1;
             IReadOnlyList<Card> hand = d.Deck.Hand;
             for (int i = 0; i < hand.Count; i++)
             {
                 Card c = hand[i];
                 if (!c.Def.IsReaction) continue;
-                AttackContext ctx = baseCtx;
-                ctx.Response = CombatResolver.ResponseFor(c.Def.Type);
-                ctx.ResponsePips = c.Def.Pips;
-                float score = Score(CombatResolver.Resolve(ctx), c.Def.Pips, shield, d.Hp);
+                float score = ExpectedScore(s, a, d, attack, hidden, total, CombatResolver.ResponseFor(c.Def.Type), c.Def.Pips, shield);
                 if (score < bestScore) { bestScore = score; bestCard = c.InstanceId; }
             }
             return bestCard;
         }
+
+        private readonly int[] _pipHist = new int[10];
+
+        private float ExpectedScore(MatchState s, Unit a, Unit d, PendingAttack attack, bool hidden, int total,
+            ResponseKind kind, int pips, int shield)
+        {
+            if (!hidden) return Score(CombatResolver.Resolve(Context(s, a, d, attack.StrikePips, kind, pips)), pips, shield, d.Hp);
+            float sum = 0f;
+            for (int p = 1; p < _pipHist.Length; p++)
+            {
+                if (_pipHist[p] == 0) continue;
+                sum += _pipHist[p] * Score(CombatResolver.Resolve(Context(s, a, d, p, kind, pips)), pips, shield, d.Hp);
+            }
+            return sum / total;
+        }
+
+        /// <summary>Same modifiers as the real resolution (terrain, statuses, passives) via the controller's public helpers.</summary>
+        private static AttackContext Context(MatchState s, Unit a, Unit d, int strikePips, ResponseKind kind, int responsePips) => new AttackContext
+        {
+            Attacker = a.Stats, Defender = d.Stats,
+            StrikePips = MatchController.AdjustedStrikePips(a, d, strikePips),
+            Response = kind, ResponsePips = MatchController.AdjustedResponsePips(d, kind, responsePips),
+            AttackerOnHighGround = s.Map.Get(a.Position) == TileType.HighGround && s.Map.Get(d.Position) != TileType.HighGround,
+            DefenderMarked = d.Statuses.Has(StatusType.Marked), AttackerBlind = a.Statuses.Has(StatusType.Blind),
+            DefenderBurning = d.Statuses.Has(StatusType.Burn), DefenderGreedy = d.Statuses.Has(StatusType.Greed)
+        };
 
         /// <summary>Lower is better: damage taken (lethal heavily penalised) − damage dealt + value of the card spent.</summary>
         private static float Score(AttackOutcome o, int pipsSpent, int shield, int hp)

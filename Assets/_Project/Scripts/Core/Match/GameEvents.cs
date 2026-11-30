@@ -12,7 +12,10 @@ namespace Vaultbreakers.Core.Match
     public struct DreadAdvanced : IGameEvent { public int Dread; public int Max; public bool WaveTriggered; }
     public struct CardPlayed : IGameEvent { public int UnitId; public int CardInstanceId; public bool AsMovement; }
     public struct UnitMoved : IGameEvent { public int UnitId; public GridPos From; public GridPos To; public int Cost; }
-    public struct AttackDeclared : IGameEvent { public int AttackerId; public int DefenderId; public int StrikePips; public bool AwaitingResponse; }
+    /// <summary>StrikePips is 0 when Hidden: in hidden-commit exchanges nobody learns the value until ExchangeRevealed.</summary>
+    public struct AttackDeclared : IGameEvent { public int AttackerId; public int DefenderId; public int StrikePips; public bool AwaitingResponse; public bool Hidden; }
+    /// <summary>Both committed cards flip at the same moment (fires just before AttackResolved).</summary>
+    public struct ExchangeRevealed : IGameEvent { public int AttackerId; public int DefenderId; public int StrikePips; public ResponseKind Response; public int ResponsePips; }
     public struct AttackResolved : IGameEvent { public int AttackerId; public int DefenderId; public AttackOutcome Outcome; }
     public struct UnitDamaged : IGameEvent { public int UnitId; public int Amount; public int HpAfter; }
     public struct UnitKnockedOut : IGameEvent { public int UnitId; public int LootDropped; }

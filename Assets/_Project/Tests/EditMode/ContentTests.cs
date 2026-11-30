@@ -224,6 +224,62 @@ namespace Vaultbreakers.Tests
         }
 
         [Test]
+        public void HiddenCommit_HidesStrikeUntilReveal()
+        {
+            MatchController m = Duel("duelist", "vanguard");
+            Unit due = m.CurrentHunter, van = m.State.Find(2);
+            Card strike = Give(due, new CardDef("strike_4", CardType.Strike, 4));
+            int declaredPips = -1; bool hidden = false; int revealed = -1;
+            m.Bus.Subscribe<AttackDeclared>(e => { declaredPips = e.StrikePips; hidden = e.Hidden; });
+            m.Bus.Subscribe<ExchangeRevealed>(e => revealed = e.StrikePips);
+            m.Submit(new AttackCommand(due.Id, strike.InstanceId, van.Id));
+            Assert.IsTrue(hidden);
+            Assert.AreEqual(0, declaredPips, "nobody learns the value at declaration");
+            Assert.AreEqual(-1, revealed);
+            m.Submit(new RespondCommand(van.Id, -1));
+            Assert.AreEqual(4, revealed, "both cards flip at the reveal");
+        }
+
+        [Test]
+        public void HiddenCommit_BotReasonsOverCountableCards_NotTheRealStrike()
+        {
+            // Attacker's whole deck is Strike 1s: a Counter 3 is a safe bet even though the attack is hidden.
+            Action<List<HunterSetup>> lowDeck = hs => { hs[0].Deck.Clear(); for (int i = 0; i < 26; i++) hs[0].Deck.Add(new CardDef("s1", CardType.Strike, 1)); };
+            MatchController m = Duel("duelist", "vanguard", lowDeck);
+            Unit due = m.State.Find(1), van = m.State.Find(2);
+            Card counter = Give(van, new CardDef("counter_3", CardType.Counter, 3));
+            var pending = new PendingAttack { AttackerId = due.Id, DefenderId = van.Id, StrikePips = 6 }; // real value never consulted
+            Assert.AreEqual(counter.InstanceId, new Vaultbreakers.Core.AI.HunterBot().ChooseResponse(m.State, van, pending));
+
+            // Same hand vs an all-6s deck: countering would fail, so the bot does NOT counter.
+            Action<List<HunterSetup>> highDeck = hs => { hs[0].Deck.Clear(); for (int i = 0; i < 26; i++) hs[0].Deck.Add(new CardDef("s6", CardType.Strike, 6)); };
+            MatchController m2 = Duel("duelist", "vanguard", highDeck);
+            Unit van2 = m2.State.Find(2);
+            Card counter2 = Give(van2, new CardDef("counter_3", CardType.Counter, 3));
+            var pending2 = new PendingAttack { AttackerId = 1, DefenderId = van2.Id, StrikePips = 1 };
+            Assert.AreNotEqual(counter2.InstanceId, new Vaultbreakers.Core.AI.HunterBot().ChooseResponse(m2.State, van2, pending2));
+        }
+
+        [Test]
+        public void ButtonMap_IsASecretPermutation_AndCommitmentsVerify()
+        {
+            var seen = new HashSet<string>();
+            for (ulong seed = 1; seed <= 50; seed++)
+            {
+                ButtonMap map = ButtonMap.Create(6, 4, seed);
+                var slots = new HashSet<int>();
+                foreach (int s in map.SlotForButton) if (s >= 0) Assert.IsTrue(slots.Add(s), "each slot bound to exactly one button");
+                Assert.AreEqual(4, slots.Count);
+                for (int slot = 0; slot < 4; slot++) Assert.AreEqual(slot, map.SlotForButton[map.ButtonForSlot(slot)]);
+                seen.Add(string.Join(",", map.SlotForButton));
+            }
+            Assert.Greater(seen.Count, 30, "mappings reshuffle between exchanges");
+            Commitment c = Commitment.Create(42, "salt");
+            Assert.IsTrue(c.Verify(42));
+            Assert.IsFalse(c.Verify(43));
+        }
+
+        [Test]
         public void SixClassBotMatches_Finish([Values(3, 4, 6)] int players)
         {
             for (int i = 0; i < 6; i++)

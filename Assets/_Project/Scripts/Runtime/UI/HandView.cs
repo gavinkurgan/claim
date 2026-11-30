@@ -91,7 +91,10 @@ namespace Vaultbreakers.Runtime.UI
                 s.pips.SetText("{0}", c.Def.Pips);
                 s.typeLabel.SetText(c.Def.Type.ToString().ToUpperInvariant());
                 s.frame.color = ColorFor(c.Def.Type);
-                s.actionButton.interactable = u.ApRemaining > 0 && c.Def.Type == CardType.Strike;
+                // Hidden-commit: Strikes are chosen secretly in the exchange, never by highlighting a card in the shared hand.
+                bool hiddenStrike = m.State.Rules.HiddenCommit && c.Def.Type == CardType.Strike;
+                s.actionButton.gameObject.SetActive(!hiddenStrike);
+                s.actionButton.interactable = u.ApRemaining > 0 && c.Def.Type == CardType.Strike; // Trick targeting UI: see docs/13 §6
                 s.moveButton.interactable = u.ApRemaining > 0;
             }
             apLabel.SetText("AP {0}", u.ApRemaining);

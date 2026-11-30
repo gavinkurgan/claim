@@ -624,7 +624,9 @@ namespace Vaultbreakers.Core.Match
         {
             bool needsHumanResponse = defender.IsHunter && defender.Deck != null && !defender.IsBot && !defender.Statuses.Has(StatusType.Stun);
             State.Pending = new PendingAttack { AttackerId = attacker.Id, DefenderId = defender.Id, StrikePips = pips, StrikeCardInstanceId = cardId, StrikeEffectId = effectId };
-            Bus.Publish(new AttackDeclared { AttackerId = attacker.Id, DefenderId = defender.Id, StrikePips = pips, AwaitingResponse = needsHumanResponse });
+            bool hidden = State.Rules.HiddenCommit && defender.IsHunter;
+            Bus.Publish(new AttackDeclared { AttackerId = attacker.Id, DefenderId = defender.Id, StrikePips = hidden ? 0 : pips,
+                AwaitingResponse = needsHumanResponse, Hidden = hidden });
 
             if (needsHumanResponse)
             {
@@ -731,6 +733,8 @@ namespace Vaultbreakers.Core.Match
             Unit a = State.Find(p.AttackerId);
             Unit d = State.Find(p.DefenderId);
             AttackOutcome o = CombatResolver.Resolve(BuildContext(a, d, p.StrikePips, kind, responsePips));
+            Bus.Publish(new ExchangeRevealed { AttackerId = a.Id, DefenderId = d.Id, StrikePips = p.StrikePips,
+                Response = kind, ResponsePips = responsePips });
             Bus.Publish(new AttackResolved { AttackerId = a.Id, DefenderId = d.Id, Outcome = o });
             if (o.DamageToDefender > 0) ApplyDamage(d, o.DamageToDefender, a.Id);
             if (o.DamageToAttacker > 0) ApplyDamage(a, o.DamageToAttacker, d.Id);

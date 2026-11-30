@@ -141,7 +141,7 @@ so please correct me where your memory differs):
 | Resolution | Numbers + character stats | Numbers + small stats + passives + statuses; one readable formula with UI preview |
 | Scope | A self-contained duel | One exchange per attack; multi-unit (third parties flank, monsters interfere) |
 
-**⚠ Design flaw to fix:** the **strike number is revealed before the defender picks a reaction**. That makes Counter a
+**✅ Fixed in [doc 14](14_Hidden_Commit_Battles_and_Unity_Tooling.md): hidden-commit exchanges are now the default.** Original note: **⚠ Design flaw to fix:** the **strike number is revealed before the defender picks a reaction**. That makes Counter a
 *safe read* (you only counter when you'll win), not the bet the design intends, and it removes the bluffing that makes
 card duels exciting. **Recommended: a "hidden commit" exchange.** The attacker plays the Strike face-down (the defender
 sees only that a Strike is coming), the defender commits a reaction face-down, and both flip. That restores bluffing,

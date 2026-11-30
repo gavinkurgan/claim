@@ -50,7 +50,8 @@ namespace Vaultbreakers.Runtime.UI
 
         private void OnDecision(AwaitingInput a)
         {
-            bool show = a.Kind == InputKind.Reaction && !a.IsBot;
+            // Hidden-commit rulesets use ExchangeController + SecretCommitPanel instead (no open previews of the strike).
+            bool show = a.Kind == InputKind.Reaction && !a.IsBot && !runner.Match.State.Rules.HiddenCommit;
             content.SetActive(show);
             if (!show) return;
 

@@ -97,6 +97,42 @@ namespace Vaultbreakers.Tests
                 () => { Best(); SimulationKit.BaseStats["vanguard"] = Set(SimulationKit.BaseStats["vanguard"], hp: 30); });
         }
 
+        /// <summary>Open vs hidden-commit exchanges: class balance and how Counters behave (docs/14).</summary>
+        [Test]
+        public void HiddenVsOpenExchanges()
+        {
+            foreach (bool hidden in new[] { false, true })
+            {
+                RosterEvaluation.PrintClassHeader();
+                foreach (int players in new[] { 4, 6 })
+                {
+                    RosterEvaluation.Result r = RosterEvaluation.Run(players, i => RosterEvaluation.Lineup(players, i),
+                        rules: () => { var c = Vaultbreakers.Core.Modes.RulesetConfig.RelicRace(); c.HiddenCommit = hidden; return c; });
+                    RosterEvaluation.PrintClassRow(hidden ? "Hidden commit" : "Open exchanges", players, r);
+                }
+                // Counter behaviour over 300 4p matches.
+                int counters = 0, wins = 0, fails = 0, ties = 0, exchanges = 0, takeIt = 0;
+                for (int i = 0; i < RosterEvaluation.Matches; i++)
+                {
+                    var rules = Vaultbreakers.Core.Modes.RulesetConfig.RelicRace(); rules.HiddenCommit = hidden;
+                    MatchController m = SimulationKit.BuildBotMatch(rules, 4, (ulong)(50000 + i), i, null, RosterEvaluation.Lineup(4, i));
+                    Vaultbreakers.Core.Combat.ResponseKind last = Vaultbreakers.Core.Combat.ResponseKind.None;
+                    m.Bus.Subscribe<ExchangeRevealed>(e => { if (m.State.Find(e.DefenderId).IsHunter) { exchanges++; last = e.Response; if (e.Response == Vaultbreakers.Core.Combat.ResponseKind.None) takeIt++; } });
+                    m.Bus.Subscribe<AttackResolved>(e =>
+                    {
+                        if (!m.State.Find(e.DefenderId).IsHunter || last != Vaultbreakers.Core.Combat.ResponseKind.Counter) return;
+                        counters++;
+                        if (e.Outcome.Countered) wins++; else if (e.Outcome.CounterFailed) fails++; else ties++;
+                        last = Vaultbreakers.Core.Combat.ResponseKind.None;
+                    });
+                    SimulationKit.RunToEnd(m);
+                }
+                Console.WriteLine($"{(hidden ? "Hidden" : "Open")}: attacks on hunters/match {exchanges / (double)RosterEvaluation.Matches:F1}, " +
+                                  $"Counter used {100.0 * counters / exchanges:F0}% → won {100.0 * wins / Math.Max(1, counters):F0}% · tied {100.0 * ties / Math.Max(1, counters):F0}% · failed {100.0 * fails / Math.Max(1, counters):F0}%, " +
+                                  $"took the hit {100.0 * takeIt / exchanges:F0}%");
+            }
+        }
+
         [Test]
         public void RangerAndMenderCandidates()
         {
