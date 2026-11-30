@@ -17,6 +17,7 @@ Unity 6 LTS · C# · URP · Windows (Steam) first, Nintendo Switch second.
 | [05 Procedural Generation](docs/05_Procedural_Generation.md) | Dungeon pipeline + fairness pass, treasure, spawning, event deck, difficulty, Omens |
 | [06 Production Plan](docs/06_Production_Plan.md) | MVP → Vertical Slice → Early Access → 1.0 roadmaps, task breakdowns, MoSCoW, risks |
 | [07 Art Direction](docs/07_Art_Direction.md) | Pipeline, character/environment/UI style, animation lists, optimization, polygon budgets |
+| [15 Prototype Tooling](docs/15_Prototype_Tooling.md) | **Start here to play:** content catalog, one-click asset & scene generation, compile checks, your 15-minute setup |
 | [14 Hidden-Commit Battles & Unity Tooling](docs/14_Hidden_Commit_Battles_and_Unity_Tooling.md) | Secret simultaneous card reveals on a shared screen, bot reasoning, simulation impact, tooling plan for the Unity prototype |
 | [13 Hard Bot, Familiar Colors & Design Q&A](docs/13_Hard_Bot_Colors_and_Design_QA.md) | Look-ahead Hard bot, cosmetic familiar colors, points-mode proposal, deck archetypes, battle flow vs the original, Unity work plan |
 | [12 Full Roster, Card Effects, Gear & Familiars](docs/12_Full_Roster_Balance.md) | Six playable classes, passives, Tricks, caches & eggs, gear/familiars in matches, class tuning, equipment rule |
@@ -40,7 +41,7 @@ registry, save/platform/Addressables services);
 
 ## Run the tests (no Unity needed)
 ```bash
-dotnet test Tests.DotNet                       # 68 tests, ~1 s
+dotnet test Tests.DotNet                       # 69 tests, ~1 s
 dotnet test Tests.DotNet --filter "FullyQualifiedName~BalanceSimulation" --logger "console;verbosity=detailed"
                                                # 300 all-bot matches of the default Relic Race
 dotnet test Tests.DotNet --filter "FullyQualifiedName~RivalryEvaluation" --logger "console;verbosity=detailed"
@@ -52,11 +53,14 @@ dotnet test Tests.DotNet --filter "FullyQualifiedName~RosterEvaluation" --logger
 ```
 The same test files run in Unity's Test Runner (EditMode).
 
-## Open in Unity
-1. `git lfs install`, then add this folder in Unity Hub with the newest **Unity 6 LTS**.
-2. Unity generates `ProjectSettings/` and resolves `Packages/manifest.json`.
-3. Follow [Technical Architecture §14](docs/04_Technical_Architecture.md#14-unity-project-setup-step-by-step) to create
-   scenes, the `GameDatabase` asset and the first card/class definitions.
+## Open in Unity (playable greybox)
+1. `git lfs install`, then add this folder in Unity Hub with **Unity 6** (accept the Input System backend prompt).
+2. Menu **Vaultbreakers → Build Prototype Scenes** (run twice on first use: it imports TextMeshPro essentials).
+3. Open `Assets/_Project/Scenes/Boot.unity` → Play → Lobby → Fill with bots → Start.
 
-> The Unity-side scripts (`Data`, `Runtime`, `Editor`) are written against Unity 6 APIs but have not yet been compiled in
-> the editor; `Core` and the tests are compiled and verified with .NET (C# 9, matching Unity).
+Full guide and what's verified: [docs/15](docs/15_Prototype_Tooling.md).
+
+```bash
+dotnet build Tests.UnityCompile   # compile Data/Runtime/Editor against UnityEngine reference assemblies + package stubs
+```
+`.github/workflows/unity-ci.yml` runs the authoritative real-Unity compile + EditMode tests once license secrets are set.

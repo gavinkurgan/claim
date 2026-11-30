@@ -1,8 +1,17 @@
 {
     "name": "Vaultbreakers.Editor",
     "rootNamespace": "Vaultbreakers.EditorTools",
-    "references": ["Vaultbreakers.Core", "Vaultbreakers.Data", "Vaultbreakers.Runtime"],
-    "includePlatforms": ["Editor"],
+    "references": [
+        "Vaultbreakers.Core",
+        "Vaultbreakers.Data",
+        "Vaultbreakers.Runtime",
+        "Unity.InputSystem",
+        "Unity.TextMeshPro",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
     "autoReferenced": false,

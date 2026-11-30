@@ -32,6 +32,8 @@ namespace Vaultbreakers.Runtime.Flow
 
         public ProfileSave Profile { get; private set; }
         public MatchRequest PendingMatch { get; set; }
+        /// <summary>Human-readable outcome of the last match (Results scene).</summary>
+        public string LastResult { get; set; }
         public bool Suspended { get; private set; }
 
         public GameFlow(Services services)
@@ -83,7 +85,7 @@ namespace Vaultbreakers.Runtime.Flow
             private static ProfileSave NewProfile()
             {
                 var p = new ProfileSave();
-                p.UnlockedClassIds.AddRange(new[] { "vanguard", "ranger", "delver" });
+                p.UnlockedClassIds.AddRange(Core.Content.LaunchContent.Classes); // prototype: all six unlocked
                 return p;
             }
         }

@@ -1,0 +1,94 @@
+using System.Text;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using Vaultbreakers.Core.Match;
+using Vaultbreakers.Runtime.Board;
+using Vaultbreakers.Runtime.Flow;
+
+namespace Vaultbreakers.Runtime.Prototype
+{
+    /// <summary>Title scene: one button into the lobby (mode select is folded into the lobby's preset picker for now).</summary>
+    public sealed class TitleController : MonoBehaviour
+    {
+        [SerializeField] private Button playButton;
+        private void Awake() => playButton.onClick.AddListener(() => SceneContext.Flow.Go(FlowState.Lobby));
+    }
+
+    /// <summary>Results scene: last match outcome + back to the lobby for a rematch.</summary>
+    public sealed class ResultsController : MonoBehaviour
+    {
+        [SerializeField] private TMP_Text resultLabel;
+        [SerializeField] private Button lobbyButton;
+
+        private void Awake()
+        {
+            resultLabel.SetText(SceneContext.Flow?.LastResult ?? "Match over");
+            lobbyButton.onClick.AddListener(() => SceneContext.Flow.Go(FlowState.Lobby));
+        }
+    }
+
+    /// <summary>
+    /// Prototype match HUD: banners (waves, Reclaimers), the simultaneous card reveal, illegal-move toasts, and a status
+    /// line per hunter. Text-only on purpose: readable greybox for the first human playtests.
+    /// </summary>
+    public sealed class MatchHud : MonoBehaviour
+    {
+        [SerializeField] private MatchRunner runner;
+        [SerializeField] private BoardView board;
+        [SerializeField] private BoardController boardController;
+        [SerializeField] private TMP_Text banner;
+        [SerializeField] private TMP_Text reveal;
+        [SerializeField] private TMP_Text toast;
+        [SerializeField] private TMP_Text status;
+
+        private float _bannerUntil, _revealUntil, _toastUntil;
+        private readonly StringBuilder _sb = new StringBuilder(512);
+
+        private void Start()
+        {
+            board.Announce += text => Show(banner, text, ref _bannerUntil, 2.0f);
+            board.Reveal += e =>
+            {
+                Unit a = runner.Match.State.Find(e.AttackerId), d = runner.Match.State.Find(e.DefenderId);
+                string resp = e.Response == Core.Combat.ResponseKind.None ? "takes it" : $"{e.Response} {e.ResponsePips}";
+                Show(reveal, $"{Name(a)}  STRIKE {e.StrikePips}   vs   {Name(d)}  {resp}", ref _revealUntil, 1.6f);
+            };
+            if (boardController != null) boardController.Toast += text => Show(toast, text, ref _toastUntil, 1.5f);
+        }
+
+        private static void Show(TMP_Text label, string text, ref float until, float seconds)
+        {
+            label.SetText(text);
+            label.gameObject.SetActive(true);
+            until = Time.unscaledTime + seconds;
+        }
+
+        private void Update()
+        {
+            if (banner.gameObject.activeSelf && Time.unscaledTime > _bannerUntil) banner.gameObject.SetActive(false);
+            if (reveal.gameObject.activeSelf && Time.unscaledTime > _revealUntil) reveal.gameObject.SetActive(false);
+            if (toast.gameObject.activeSelf && Time.unscaledTime > _toastUntil) toast.gameObject.SetActive(false);
+            if (runner.Match == null || Time.frameCount % 10 != 0) return; // status is cheap but no need every frame
+
+            MatchState s = runner.Match.State;
+            AwaitingInput a = runner.Match.Awaiting;
+            _sb.Clear();
+            _sb.Append($"Round {s.Round}   Dread {s.Dread}/{s.Rules.DreadMax}   Relic target {s.RelicTarget}\n");
+            foreach (int id in s.SeatOrder)
+            {
+                Unit h = s.Find(id);
+                bool active = a.UnitId == id && a.Kind != InputKind.None;
+                _sb.Append(active ? "▶ " : "   ");
+                _sb.Append($"P{h.PlayerIndex + 1} {h.DefinitionId}{(h.IsBot ? " (bot)" : "")}  HP {h.Hp}/{h.Stats.MaxHp}  AP {h.ApRemaining}  ");
+                _sb.Append($"Relics {h.CarriedRelics}  Bag {h.Carried.Count}/{h.Stats.Carry}");
+                if (h.Statuses.Has(Core.Combat.StatusType.Marked)) _sb.Append("  [MARKED]");
+                if (!h.IsActive) _sb.Append("  (down)");
+                _sb.Append('\n');
+            }
+            status.SetText(_sb);
+        }
+
+        private static string Name(Unit u) => u == null ? "?" : u.IsHunter ? $"P{u.PlayerIndex + 1} {u.DefinitionId}" : u.IsPursuer ? "Reclaimer" : u.DefinitionId;
+    }
+}

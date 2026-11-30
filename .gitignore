@@ -10,6 +10,7 @@
 /[Rr]ecordings/
 *.csproj
 !Tests.DotNet/*.csproj
+!Tests.UnityCompile/*.csproj
 *.sln
 *.suo
 *.user
@@ -33,6 +34,8 @@ crashlytics-build.properties
 # dotnet test harness
 Tests.DotNet/bin/
 Tests.DotNet/obj/
+Tests.UnityCompile/bin/
+Tests.UnityCompile/obj/
 # Switch SDK material is under NDA: never commit it
 /[Aa]ssets/Plugins/Switch/
 /NintendoSDK/

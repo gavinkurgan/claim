@@ -30,7 +30,8 @@ namespace Vaultbreakers.Runtime.UI
             public GameObject face;      // only while the owner peeks
             public TMP_Text pips;
             public TMP_Text type;
-            public Image buttonGlyph;    // the shuffled button for this card (owner-only)
+            public Image buttonGlyph;    // the shuffled button for this card (owner-only; optional sprite)
+            public TMP_Text buttonLabel; // text fallback: "A · 1", "B · 2" … (prototype)
         }
 
         [SerializeField] private GameObject content;
@@ -41,6 +42,7 @@ namespace Vaultbreakers.Runtime.UI
         [SerializeField] private InputActionReference[] buttons = new InputActionReference[6];
         [SerializeField] private InputActionReference peek;
         [SerializeField] private Sprite[] glyphsForButton = new Sprite[6]; // per platform glyph set swapped at runtime
+        [SerializeField] private string[] buttonNames = { "A · 1", "B · 2", "X · 3", "Y · 4", "L · 5", "R · 6" };
 
         private LocalPlayerRegistry _seats;
         private int _seat = -1;
@@ -99,7 +101,9 @@ namespace Vaultbreakers.Runtime.UI
                 slots[i].pips.SetText(c != null ? c.Def.Pips.ToString() : "—");
                 slots[i].type.SetText(c != null ? c.Def.Type.ToString().ToUpperInvariant() : "TAKE IT");
                 int button = _map.ButtonForSlot(i);
-                slots[i].buttonGlyph.sprite = button >= 0 && button < glyphsForButton.Length ? glyphsForButton[button] : null;
+                if (slots[i].buttonGlyph != null)
+                    slots[i].buttonGlyph.sprite = button >= 0 && button < glyphsForButton.Length ? glyphsForButton[button] : null;
+                if (slots[i].buttonLabel != null) slots[i].buttonLabel.SetText(button >= 0 && button < buttonNames.Length ? buttonNames[button] : "");
             }
             ShowFaces(false);
             content.SetActive(true);

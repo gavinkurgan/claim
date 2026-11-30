@@ -28,6 +28,16 @@ namespace Vaultbreakers.Runtime.Board
         [SerializeField] private GameObject unitPlaceholderPrefab;
         [SerializeField] private float tileSize = 1f;
         [SerializeField] private float moveSecondsPerTile = 0.08f;
+        [SerializeField] private GameObject lootMarkerPrefab;     // small cube: gold = relic, bronze = treasure, cyan = egg
+        [SerializeField] private Camera frameCamera;               // positioned over the generated board
+        [SerializeField] private Color[] seatColors =
+        {
+            new Color(0.25f, 0.55f, 1f), new Color(1f, 0.35f, 0.3f), new Color(0.3f, 0.85f, 0.4f),
+            new Color(1f, 0.8f, 0.2f), new Color(0.75f, 0.4f, 1f), new Color(1f, 1f, 1f)
+        };
+
+        private readonly List<GameObject> _lootMarkers = new List<GameObject>(32);
+        private MaterialPropertyBlock _mpb;
 
         private readonly Queue<IEnumerator> _presentation = new Queue<IEnumerator>();
         private readonly Dictionary<int, Transform> _units = new Dictionary<int, Transform>();
@@ -58,6 +68,66 @@ namespace Vaultbreakers.Runtime.Board
             match.Bus.Subscribe<PursuersReleased>(e => _presentation.Enqueue(Banner(e.Reinforcement
                 ? "Another Reclaimer arrives" : "THE RECLAIMERS HAVE COME FOR THE RELICS", 2.0f)));
             match.Bus.Subscribe<RelicsCaptured>(e => _presentation.Enqueue(Banner("A relic is reclaimed by the vault!", 1.2f)));
+
+            // Keep unit views and loot markers in sync with state the sim changes without a move event
+            // (respawns, wave / Reclaimer spawns, pickups, spills, reveals).
+            match.Bus.Subscribe<TurnStarted>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<DreadWave>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<PursuersReleased>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<LootPickedUp>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<LootStolen>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<CacheRevealed>(e => _presentation.Enqueue(Sync()));
+            match.Bus.Subscribe<RelicReburied>(e => _presentation.Enqueue(Sync()));
+        }
+
+        /// <summary>Creates missing unit views, shows/hides by state, snaps positions, and rebuilds loot markers.</summary>
+        private IEnumerator Sync()
+        {
+            foreach (Unit u in _match.State.Units)
+            {
+                if (!_units.TryGetValue(u.Id, out Transform t)) t = SpawnView(u);
+                if (t.gameObject.activeSelf != u.IsActive) t.gameObject.SetActive(u.IsActive);
+                t.position = ToWorld(u.Position);
+            }
+            foreach (GameObject m in _lootMarkers) m.SetActive(false);
+            int i = 0;
+            if (lootMarkerPrefab != null)
+                foreach (var pile in _match.State.GroundLoot)
+                {
+                    if (i == _lootMarkers.Count) _lootMarkers.Add(Instantiate(lootMarkerPrefab, transform));
+                    GameObject marker = _lootMarkers[i++];
+                    bool relic = pile.Value.Exists(x => x.IsRelic), egg = pile.Value.Exists(x => x.IsEgg);
+                    marker.transform.position = ToWorld(pile.Key) + Vector3.up * 0.35f;
+                    marker.transform.localScale = Vector3.one * (relic ? 0.45f : 0.3f);
+                    Tint(marker, relic ? new Color(1f, 0.85f, 0.1f) : egg ? new Color(0.3f, 0.95f, 1f) : new Color(0.7f, 0.45f, 0.2f));
+                    marker.SetActive(true);
+                }
+            yield break;
+        }
+
+        private Transform SpawnView(Unit u)
+        {
+            // MVP placeholder; production loads the class/enemy prefab by Addressable key via _assets.
+            Transform view = Instantiate(unitPlaceholderPrefab, ToWorld(u.Position), Quaternion.identity, transform).transform;
+            view.name = $"{u.DefinitionId}#{u.Id}";
+            Color c = u.IsHunter ? seatColors[u.PlayerIndex % seatColors.Length]
+                : u.IsPursuer ? new Color(0.1f, 0.1f, 0.12f) : u.IsElite ? new Color(0.6f, 0.1f, 0.6f) : new Color(0.45f, 0.45f, 0.45f);
+            Tint(view.gameObject, c);
+            if (!u.IsHunter) view.localScale = u.IsPursuer ? new Vector3(1.1f, 1.4f, 1.1f) : new Vector3(0.8f, 0.8f, 0.8f);
+            _units[u.Id] = view;
+            return view;
+        }
+
+        private void Tint(GameObject go, Color c)
+        {
+            _mpb ??= new MaterialPropertyBlock();
+            foreach (Renderer r in go.GetComponentsInChildren<Renderer>())
+            {
+                r.GetPropertyBlock(_mpb);
+                _mpb.SetColor("_BaseColor", c); // URP
+                _mpb.SetColor("_Color", c);     // built-in
+                r.SetPropertyBlock(_mpb);
+            }
         }
 
         public void BuildDungeon(DungeonResult d)
@@ -77,12 +147,14 @@ namespace Vaultbreakers.Runtime.Board
             // Runtime static batching needs Read/Write enabled on tile meshes (small meshes: acceptable cost).
             StaticBatchingUtility.Combine(_tileRoot.gameObject);
 
-            foreach (Unit u in _match.State.Units)
+            foreach (Unit u in _match.State.Units) SpawnView(u);
+            _presentation.Enqueue(Sync());
+
+            if (frameCamera != null)
             {
-                // MVP placeholder; production loads the class/enemy prefab by Addressable key via _assets.
-                Transform view = Instantiate(unitPlaceholderPrefab, ToWorld(u.Position), Quaternion.identity, transform).transform;
-                view.name = $"{u.DefinitionId}#{u.Id}";
-                _units[u.Id] = view;
+                Vector3 centre = ToWorld(new GridPos(map.Width / 2, map.Height / 2));
+                frameCamera.transform.position = centre + new Vector3(0f, map.Width * 0.9f, -map.Height * 0.65f);
+                frameCamera.transform.LookAt(centre);
             }
         }
 

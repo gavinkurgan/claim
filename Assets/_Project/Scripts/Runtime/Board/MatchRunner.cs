@@ -3,6 +3,7 @@ using UnityEngine;
 using Vaultbreakers.Core.AI;
 using Vaultbreakers.Core.Cards;
 using Vaultbreakers.Core.Combat;
+using Vaultbreakers.Core.Content;
 using Vaultbreakers.Core.Commands;
 using Vaultbreakers.Core.Events;
 using Vaultbreakers.Core.Match;
@@ -60,16 +61,16 @@ namespace Vaultbreakers.Runtime.Board
             {
                 // MVP: class starter decks. Later: the hunter save's custom deck + equipment/familiar cards.
                 ClassDefinition cls = db.Get<ClassDefinition>(req.SeatHunterIds[i]) ?? db.classes[0];
-                var h = new HunterSetup { DefinitionId = cls.Id, Stats = cls.baseStats, AttackRange = cls.attackRange, IsBot = req.SeatIsBot[i] };
+                var h = new HunterSetup { DefinitionId = cls.Id, Stats = cls.baseStats, AttackRange = cls.attackRange, IsBot = req.SeatIsBot[i],
+                    PassiveId = cls.passiveId };
                 foreach (CardDefinition c in cls.starterDeck) h.Deck.Add(c.Runtime);
                 foreach (SkillDefinition sk in cls.skills) if (sk && sk.unlockLevel <= 10) h.Skills.Add(sk.Runtime); // Level Sync = 10
                 hunters.Add(h);
             }
 
-            var worldDeck = new List<CardDef>();
-            for (int pips = 1; pips <= 6; pips++) { worldDeck.Add(new CardDef("world_" + pips, CardType.Strike, pips)); worldDeck.Add(new CardDef("world_" + pips, CardType.Strike, pips)); }
-
-            MatchState state = MatchFactory.Build(dungeon, req.Rules, hunters, req.Seed ^ 0x5EEDUL, tier => MonsterFor(db, tier), worldDeck);
+            // Same world deck and loot rules as the simulations (Core.Content.LaunchContent).
+            MatchState state = MatchFactory.Build(dungeon, req.Rules, hunters, req.Seed ^ 0x5EEDUL, tier => MonsterFor(db, tier),
+                LaunchContent.WorldDeck(), LaunchContent.ChestLoot, (p, rng) => LaunchContent.CacheLoot(p, rng));
             // One bot brain per seat: bot seats play at their lobby difficulty; human seats get a Normal bot that only
             // acts for AutoPlay timeouts and autopilot.
             var bots = new SeatAutoPlayer(seats, new HunterBot());
@@ -153,6 +154,8 @@ namespace Vaultbreakers.Runtime.Board
         private void OnMatchEnded(MatchEnded e)
         {
             _timer.Stop();
+            _flow.LastResult = e.WinningPlayer >= 0 ? $"Player {e.WinningPlayer + 1} wins — {e.Reason}"
+                : e.TeamWon ? $"The party wins — {e.Reason}" : $"No winner — {e.Reason}";
             // Hand results to the flow; the Results scene reads them for rewards, XP and saga continuity.
             _flow.Go(FlowState.Results);
         }

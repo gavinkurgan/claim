@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.InputSystem;
 using Vaultbreakers.Core.Cards;
 using Vaultbreakers.Core.Match;
 using Vaultbreakers.Core.Modes;
@@ -34,6 +35,7 @@ namespace Vaultbreakers.Runtime.UI
         [SerializeField] private BoardController board;
         [SerializeField] private CardSlot[] slots = new CardSlot[7]; // hand limit 7: pre-built, never instantiated
         [SerializeField] private TMP_Text apLabel;
+        [SerializeField] private InputActionReference peek; // hold to see your own face-down hand (Rivalry)
         [SerializeField] private Color strike = new Color(0.86f, 0.27f, 0.25f), guard = new Color(0.30f, 0.70f, 0.38f),
             counter = new Color(0.58f, 0.35f, 0.80f), dash = new Color(0.25f, 0.55f, 0.90f), trick = new Color(0.90f, 0.72f, 0.25f);
 
@@ -43,6 +45,12 @@ namespace Vaultbreakers.Runtime.UI
         {
             runner.DecisionChanged += OnDecision;
             runner.StateChanged += Rebuild;
+            if (peek != null)
+            {
+                peek.action.performed += ctx => OnPeek(ctx, true);
+                peek.action.canceled += ctx => OnPeek(ctx, false);
+                peek.action.Enable();
+            }
             for (int i = 0; i < slots.Length; i++)
             {
                 int index = i;
@@ -58,6 +66,12 @@ namespace Vaultbreakers.Runtime.UI
         }
 
         private void OnDecision(AwaitingInput _) => Rebuild();
+
+        private void OnPeek(InputAction.CallbackContext ctx, bool down)
+        {
+            AwaitingInput a = runner.Match != null ? runner.Match.Awaiting : default;
+            if (a.Kind == InputKind.Turn && runner.Players.DeviceControlsSeat(ctx.control.device, a.PlayerIndex)) SetPeeking(down);
+        }
 
         /// <summary>Hooked to the Peek action (hold): only meaningful in Rivalry.</summary>
         public void SetPeeking(bool peeking) { _peeking = peeking; Rebuild(); }

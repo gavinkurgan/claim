@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using Vaultbreakers.Core.Cards;
 using Vaultbreakers.Core.Combat;
@@ -43,6 +44,29 @@ namespace Vaultbreakers.Tests
             u.Deck.ShuffleIn(c);
             while (u.Deck.FindInHand(c.InstanceId) == null && u.Deck.DrawCount > 0) { u.Deck.DiscardHand(); u.Deck.Draw(5); }
             return u.Deck.FindInHand(c.InstanceId);
+        }
+
+        [Test]
+        public void LaunchContent_CardIdsAreConsistent_AndCatalogComplete()
+        {
+            // Same id must always mean the same card (the asset generator and the runtime database key by id).
+            var seen = new Dictionary<string, CardDef>();
+            foreach (string cls in Vaultbreakers.Core.Content.LaunchContent.Classes)
+            {
+                HunterSetup h = Vaultbreakers.Core.Content.LaunchContent.Hunter(cls);
+                Vaultbreakers.Core.Content.LaunchContent.EquipGear(h);
+                foreach (CardDef c in h.Deck.Concat(h.EquipmentCards))
+                {
+                    if (seen.TryGetValue(c.Id, out CardDef prev))
+                        Assert.IsTrue(prev.Type == c.Type && prev.Pips == c.Pips && prev.DeckCost == c.DeckCost && prev.EffectId == c.EffectId,
+                            $"card id '{c.Id}' has conflicting definitions");
+                    else seen[c.Id] = c;
+                }
+            }
+            Assert.AreEqual(42, Vaultbreakers.Core.Content.LaunchContent.AllCards().Count, "20 starter + 6 signatures + 16 gear/familiar");
+            Assert.AreEqual(12 + 4, Vaultbreakers.Core.Content.LaunchContent.AllSkills().Count, "12 class skills + 4 familiar actives");
+            foreach (string egg in Vaultbreakers.Core.Content.LaunchContent.EggIds)
+                Assert.Contains(Vaultbreakers.Core.Content.LaunchContent.FamiliarForEgg(egg), Vaultbreakers.Core.Content.LaunchContent.FamiliarIds);
         }
 
         [Test]

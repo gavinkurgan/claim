@@ -24,6 +24,15 @@ namespace Vaultbreakers.Data
         public string DisplayName => displayName;
         public string Description => description;
 
+        /// <summary>Used by CatalogDatabaseBuilder / the asset generator to stamp identity onto generated definitions.</summary>
+        public void Initialize(string newId, string newDisplayName, string newDescription = null)
+        {
+            id = newId;
+            displayName = newDisplayName;
+            description = newDescription;
+            name = newDisplayName;
+        }
+
 #if UNITY_EDITOR
         protected virtual void OnValidate()
         {

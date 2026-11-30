@@ -75,6 +75,7 @@ namespace Vaultbreakers.Runtime.Board
         {
             actor = null;
             if (Match == null || !runner.Board.IsIdle) return false;
+            if (exchange != null && exchange.Busy) return false; // the Commit map shares these buttons during exchanges
             AwaitingInput a = Match.Awaiting;
             if (a.Kind != InputKind.Turn || a.IsBot) return false;
             if (!runner.Players.DeviceControlsSeat(ctx.control.device, a.PlayerIndex)) return false;
