@@ -114,8 +114,34 @@ namespace Vaultbreakers.Runtime.Board
                 : u.IsPursuer ? new Color(0.1f, 0.1f, 0.12f) : u.IsElite ? new Color(0.6f, 0.1f, 0.6f) : new Color(0.45f, 0.45f, 0.45f);
             Tint(view.gameObject, c);
             if (!u.IsHunter) view.localScale = u.IsPursuer ? new Vector3(1.1f, 1.4f, 1.1f) : new Vector3(0.8f, 0.8f, 0.8f);
+            if (u.FamiliarId != null)
+            {
+                // Greybox familiar: a perched orb in its (cosmetic) color variant.
+                GameObject orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                Destroy(orb.GetComponent<Collider>());
+                orb.name = $"Familiar_{u.FamiliarId}_{u.FamiliarColor}";
+                orb.transform.SetParent(view, false);
+                orb.transform.localPosition = new Vector3(0.35f, 1.25f, 0f);
+                orb.transform.localScale = Vector3.one * 0.28f;
+                Tint(orb, FamiliarColorTint(u.FamiliarColor));
+            }
             _units[u.Id] = view;
             return view;
+        }
+
+        private static Color FamiliarColorTint(string colorId)
+        {
+            switch (colorId)
+            {
+                case "dusk": return new Color(0.45f, 0.35f, 0.65f);
+                case "frost": return new Color(0.7f, 0.9f, 1f);
+                case "moss": return new Color(0.4f, 0.65f, 0.3f);
+                case "twilight": return new Color(0.3f, 0.2f, 0.55f);
+                case "coral": return new Color(1f, 0.5f, 0.45f);
+                case "prismatic": return Color.HSVToRGB(Time.time * 0.2f % 1f, 0.6f, 1f);
+                case "gilded": return new Color(1f, 0.82f, 0.25f);
+                default: return new Color(0.85f, 0.75f, 0.6f); // natural
+            }
         }
 
         private void Tint(GameObject go, Color c)

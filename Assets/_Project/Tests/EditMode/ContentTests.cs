@@ -4,6 +4,7 @@ using System.Linq;
 using NUnit.Framework;
 using Vaultbreakers.Core.Cards;
 using Vaultbreakers.Core.Combat;
+using Vaultbreakers.Core.Content;
 using Vaultbreakers.Core.Commands;
 using Vaultbreakers.Core.Events;
 using Vaultbreakers.Core.Grid;
@@ -301,6 +302,156 @@ namespace Vaultbreakers.Tests
             Commitment c = Commitment.Create(42, "salt");
             Assert.IsTrue(c.Verify(42));
             Assert.IsFalse(c.Verify(43));
+        }
+
+        // ------------------------------------------------------------------ human targeting (dry-run) & loadouts
+
+        private static List<ActionTargeting.Target> Targets() => new List<ActionTargeting.Target>();
+
+        [Test]
+        public void SkillTargeting_MatchesRealRanges()
+        {
+            MatchController m = Duel("duelist", "vanguard");
+            Unit due = m.CurrentHunter, van = m.State.Find(2);
+            var t = Targets();
+            van.Position = new GridPos(4, 1); // distance 3
+            Assert.AreEqual(ActionTargeting.Kind.Unit, ActionTargeting.SkillTargets(m.State, due, SkillLibrary.LungeDef, t));
+            Assert.IsTrue(t.Exists(x => x.UnitId == van.Id), "Lunge reaches 3 (the old UI only allowed adjacent)");
+            Assert.IsFalse(t.Exists(x => x.UnitId == due.Id), "can't Lunge yourself");
+            van.Position = new GridPos(6, 1); // distance 5
+            ActionTargeting.SkillTargets(m.State, due, SkillLibrary.LungeDef, t);
+            Assert.IsEmpty(t);
+            Assert.AreEqual(ActionTargeting.Kind.None, ActionTargeting.SkillTargets(m.State, due, SkillLibrary.FeintDef, t));
+            Assert.AreEqual(1, t.Count, "Feint: instant, usable");
+        }
+
+        [Test]
+        public void TileSkillTargeting_BlinkIgnoresPaths_SmokeNeedsThem()
+        {
+            MatchController m = Duel("arcanist", "delver", map: d => { d.Map.Set(new GridPos(2, 0), TileType.Wall); d.Map.Set(new GridPos(2, 2), TileType.Wall); });
+            Unit arc = m.CurrentHunter;
+            var blink = Targets();
+            Assert.AreEqual(ActionTargeting.Kind.Tile, ActionTargeting.SkillTargets(m.State, arc, SkillLibrary.BlinkDef, blink));
+            Assert.IsTrue(blink.Exists(x => x.Tile == new GridPos(4, 1)), "Blink teleports past the Delver blocking the corridor");
+            foreach (var x in blink) Assert.IsTrue(m.State.Map.IsWalkable(x.Tile) && m.State.UnitAt(x.Tile) == null);
+            m.Submit(new EndTurnCommand(arc.Id));
+            Unit del = m.CurrentHunter;
+            var smoke = Targets();
+            ActionTargeting.SkillTargets(m.State, del, SkillLibrary.SmokeBombDef, smoke);
+            Assert.IsFalse(smoke.Exists(x => x.Tile == new GridPos(0, 1)), "Smoke Bomb follows paths: the Arcanist blocks the way back");
+        }
+
+        [Test]
+        public void TrickTargeting_UntargetedAndFriendlyAndHostile()
+        {
+            MatchController m = Duel("mender", "vanguard");
+            Unit men = m.CurrentHunter, van = m.State.Find(2);
+            var t = Targets();
+            Card scan = Give(men, new CardDef("trick_scan", CardType.Trick, 1, effectId: CardEffectIds.Scan));
+            Assert.AreEqual(ActionTargeting.Kind.None, ActionTargeting.TrickTargets(m.State, men, scan, t));
+            Card mend = Give(men, new CardDef("trick_mend", CardType.Trick, 2, effectId: CardEffectIds.Mend));
+            ActionTargeting.TrickTargets(m.State, men, mend, t);
+            Assert.IsTrue(t.Exists(x => x.UnitId == men.Id), "Mend can target yourself");
+            Assert.IsFalse(t.Exists(x => x.UnitId == van.Id), "…but not a Rivalry opponent");
+            Card snare = Give(men, new CardDef("trick_snare", CardType.Trick, 2, effectId: CardEffectIds.Snare));
+            ActionTargeting.TrickTargets(m.State, men, snare, t);
+            Assert.IsTrue(t.Exists(x => x.UnitId == van.Id) && !t.Exists(x => x.UnitId == men.Id));
+        }
+
+        [Test]
+        public void TargetingProbes_NeverTouchTheRealMatch()
+        {
+            MatchController m = Duel("arcanist", "duelist");
+            Unit arc = m.CurrentHunter, due = m.State.Find(2);
+            int hp = due.Hp, ap = arc.ApRemaining, hand = arc.Deck.Hand.Count, history = m.History.Count;
+            var t = Targets();
+            ActionTargeting.SkillTargets(m.State, arc, SkillLibrary.EmberBurstDef, t);
+            Assert.IsNotEmpty(t);
+            Assert.AreEqual(hp, due.Hp); Assert.AreEqual(ap, arc.ApRemaining); Assert.AreEqual(hand, arc.Deck.Hand.Count);
+            Assert.AreEqual(history, m.History.Count);
+            Assert.IsFalse(due.Statuses.Has(StatusType.Burn));
+        }
+
+        [Test]
+        public void CommitTimeoutDefaults_AreSafe()
+        {
+            MatchController m = Duel("duelist", "vanguard");
+            Unit due = m.State.Find(1), van = m.State.Find(2);
+            Give(due, new CardDef("strike_4", CardType.Strike, 4));
+            int pick = ExchangeDefaults.AttackerTimeoutCard(due);
+            int best = due.Deck.Hand.Where(c => c.Def.Type == CardType.Strike).Max(c => c.Def.Pips);
+            Assert.AreEqual(best, due.Deck.FindInHand(pick).Def.Pips, "the highest Strike actually in hand");
+            Card g = Give(van, new CardDef("guard_5", CardType.Guard, 5));
+            Assert.AreEqual(Vaultbreakers.Core.AI.HunterBot.BestGuard(van), ExchangeDefaults.DefenderTimeoutCard(van, TimeoutPolicy.SafeDefault));
+            Assert.AreEqual(-1, ExchangeDefaults.DefenderTimeoutCard(van, TimeoutPolicy.SkipTurn));
+        }
+
+        [Test]
+        public void Loadout_AppliesGearAndFamiliar_LevelSyncCapsLevel()
+        {
+            var full = new SeatLoadout { Gear = true, FamiliarId = "emberling", FamiliarLevel = 9, FamiliarColor = "gilded" };
+            MatchController m = Duel("vanguard", "duelist", hs => Vaultbreakers.Core.Content.Loadouts.Apply(hs[0], full, levelSync: true));
+            Unit van = m.State.Find(1);
+            Assert.AreEqual(31, van.Deck.TotalCards, "26 + 3 gear + 2 familiar cards");
+            Assert.AreEqual("gilded", van.FamiliarColor);
+            Assert.IsNotNull(van.FindSkill(SkillLibrary.CinderPuff));
+            // Lv 9 capped to 5 under Level Sync: Emberling ATK +1 (+1 at Lv5), not +2 more at Lv10.
+            Assert.AreEqual(SimulationKit.BaseStats["vanguard"].Attack + 1 /*gear*/ + 2 /*Emberling Lv5*/, van.Stats.Attack);
+            MatchController bare = Duel("vanguard", "duelist", hs => Vaultbreakers.Core.Content.Loadouts.Apply(hs[0], SeatLoadout.None, true));
+            Assert.AreEqual(26, bare.State.Find(1).Deck.TotalCards);
+        }
+
+        /// <summary>
+        /// A scripted "human" that uses Tricks and skills ONLY via the targets the UI would highlight (ActionTargeting),
+        /// picking among them at random, across full six-class matches. Every highlighted target must be accepted by the
+        /// real match, and matches must still finish (no softlocks from the new human paths).
+        /// </summary>
+        [Test]
+        public void TargetingDrivenPlayer_EveryHighlightedTargetWorks_MatchesFinish()
+        {
+            int uses = 0;
+            for (int i = 0; i < 12; i++)
+            {
+                var lineup = new string[4];
+                for (int p = 0; p < 4; p++) lineup[p] = SimulationKit.AllClasses[(p + i) % 6];
+                MatchController m = SimulationKit.BuildBotMatch(RulesetConfig.RelicRace(), 4, (ulong)(600 + i), i, null, lineup);
+                var rng = new Vaultbreakers.Core.Random.GameRandom((ulong)(900 + i));
+                var t = Targets();
+                m.Start();
+                for (int step = 0; step < 6000 && m.State.Phase != MatchPhase.Ended; step++)
+                {
+                    AwaitingInput a = m.Awaiting;
+                    Unit u = a.Kind == InputKind.Turn ? m.State.Find(a.UnitId) : null;
+                    GameCommand pick = null;
+                    if (u != null && u.PlayerIndex == 0 && u.ApRemaining > 0)
+                    {
+                        foreach (Card c in u.Deck.Hand)
+                            if (pick == null && c.Def.Type == CardType.Trick && c.Def.EffectId != null && rng.Chance(0.5f)
+                                && ActionTargeting.TrickTargets(m.State, u, c, t) is var kind && t.Count > 0)
+                            {
+                                var target = t[rng.Range(0, t.Count)];
+                                pick = kind == ActionTargeting.Kind.None ? new PlayTrickCommand(u.Id, c.InstanceId) : new PlayTrickCommand(u.Id, c.InstanceId, target.UnitId);
+                            }
+                        foreach (SkillDef sk in u.Skills)
+                            if (pick == null && u.Cooldowns.IsReady(sk.Id) && rng.Chance(0.5f) && ActionTargeting.SkillTargets(m.State, u, sk, t) is var kind && t.Count > 0)
+                            {
+                                var target = t[rng.Range(0, t.Count)];
+                                pick = kind == ActionTargeting.Kind.None ? new UseSkillCommand(u.Id, sk.Id)
+                                     : kind == ActionTargeting.Kind.Tile ? new UseSkillCommand(u.Id, sk.Id, -1, target.Tile)
+                                     : new UseSkillCommand(u.Id, sk.Id, target.UnitId);
+                            }
+                    }
+                    if (pick != null)
+                    {
+                        CommandResult r = m.Submit(pick);
+                        Assert.IsTrue(r.Ok, $"highlighted target rejected: {pick.GetType().Name} → {r.Error}");
+                        uses++;
+                    }
+                    else m.RunAutoPlay();
+                }
+                Assert.AreEqual(MatchPhase.Ended, m.State.Phase, "match must finish");
+            }
+            Assert.Greater(uses, 50, "the scripted player actually exercised the targeting paths");
         }
 
         [Test]

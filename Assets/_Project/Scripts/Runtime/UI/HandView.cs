@@ -80,7 +80,9 @@ namespace Vaultbreakers.Runtime.UI
         {
             Unit u = runner.Match?.CurrentHunter;
             if (u?.Deck == null || index >= u.Deck.Hand.Count) return;
-            board.SelectCard(u.Deck.Hand[index], asMovement);
+            Card c = u.Deck.Hand[index];
+            if (!asMovement && c.Def.Type == CardType.Trick) board.SelectTrick(c); // play the Trick for its effect
+            else board.SelectCard(c, asMovement);
         }
 
         private void Rebuild()
@@ -107,8 +109,9 @@ namespace Vaultbreakers.Runtime.UI
                 s.frame.color = ColorFor(c.Def.Type);
                 // Hidden-commit: Strikes are chosen secretly in the exchange, never by highlighting a card in the shared hand.
                 bool hiddenStrike = m.State.Rules.HiddenCommit && c.Def.Type == CardType.Strike;
-                s.actionButton.gameObject.SetActive(!hiddenStrike);
-                s.actionButton.interactable = u.ApRemaining > 0 && c.Def.Type == CardType.Strike; // Trick targeting UI: see docs/13 §6
+                bool usableTrick = c.Def.Type == CardType.Trick && !string.IsNullOrEmpty(c.Def.EffectId);
+                s.actionButton.gameObject.SetActive(!hiddenStrike && (c.Def.Type == CardType.Strike || usableTrick));
+                s.actionButton.interactable = u.ApRemaining > 0;
                 s.moveButton.interactable = u.ApRemaining > 0;
             }
             apLabel.SetText("AP {0}", u.ApRemaining);

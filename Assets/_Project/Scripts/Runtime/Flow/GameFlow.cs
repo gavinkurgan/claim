@@ -18,6 +18,7 @@ namespace Vaultbreakers.Runtime.Flow
         public string[] SeatHunterIds;
         public bool[] SeatIsBot;
         public Core.AI.BotDifficulty[] SeatBotDifficulty; // per bot seat; humans use Normal for autopilot/timeouts
+        public Core.Content.SeatLoadout[] SeatLoadouts;    // gear + familiar per seat (the ruleset's Equipment rule decides what counts)
     }
 
     /// <summary>
@@ -86,6 +87,13 @@ namespace Vaultbreakers.Runtime.Flow
             {
                 var p = new ProfileSave();
                 p.UnlockedClassIds.AddRange(Core.Content.LaunchContent.Classes); // prototype: all six unlocked
+                // Prototype: one of each familiar, already hatched, each with its own seeded cosmetic color.
+                ulong seed = (ulong)System.DateTime.UtcNow.Ticks;
+                foreach (string fam in Core.Content.LaunchContent.FamiliarIds)
+                {
+                    var color = Core.Familiars.FamiliarColors.Roll(seed++, colorLuck: 3);
+                    p.Familiars.Add(new Core.Familiars.FamiliarInstance { FamiliarDefId = fam, Level = 5, ColorId = color.Id, ColorTier = color.Tier });
+                }
                 return p;
             }
         }

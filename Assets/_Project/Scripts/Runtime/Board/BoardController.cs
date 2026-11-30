@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.EventSystems;
 using Vaultbreakers.Core.Cards;
 using Vaultbreakers.Core.Commands;
 using Vaultbreakers.Core.Grid;
@@ -18,7 +19,7 @@ namespace Vaultbreakers.Runtime.Board
     /// </summary>
     public sealed class BoardController : MonoBehaviour
     {
-        public enum Mode { Idle, Move, Strike, SkillTarget, AttackTarget }
+        public enum Mode { Idle, Move, Strike, SkillTarget, AttackTarget, TrickTarget }
 
         [SerializeField] private MatchRunner runner;
         [SerializeField] private Camera worldCamera;
@@ -42,6 +43,10 @@ namespace Vaultbreakers.Runtime.Board
         private readonly List<GameObject> _highlights = new List<GameObject>(64);
         private Card _selected;
         private SkillDef _selectedSkill;
+        private Card _selectedTrick;
+        private ActionTargeting.Kind _targetKind;
+        private readonly List<ActionTargeting.Target> _targets = new List<ActionTargeting.Target>(16);
+        private readonly Dictionary<GridPos, int> _unitAtTarget = new Dictionary<GridPos, int>(); // highlighted tile → target unit id
         private GridPos _cursorPos;
         private float _navRepeat;
 
@@ -118,15 +123,53 @@ namespace Vaultbreakers.Runtime.Board
             ShowHighlights();
         }
 
+        /// <summary>Skill slot 0/1 = class skills; slot 2 (if present) = familiar active. Targets come from the rules (dry-run).</summary>
         private void OnSkill(InputAction.CallbackContext ctx, int index)
         {
             if (!TryActor(ctx, out Unit actor) || index >= actor.Skills.Count) return;
             SkillDef s = actor.Skills[index];
-            if (s.Target == SkillTarget.Self) { Submit(new UseSkillCommand(actor.Id, s.Id)); return; }
-            _selected = null;
+            if (!actor.Cooldowns.IsReady(s.Id)) { Toast?.Invoke($"{s.Id} ready in {actor.Cooldowns.Remaining(s.Id)} round(s)"); return; }
+            ActionTargeting.Kind kind = ActionTargeting.SkillTargets(Match.State, actor, s, _targets);
+            if (_targets.Count == 0) { Toast?.Invoke("no valid target"); return; }
+            if (kind == ActionTargeting.Kind.None) { Submit(new UseSkillCommand(actor.Id, s.Id)); return; }
+            ClearSelection();
             _selectedSkill = s;
             Current = Mode.SkillTarget;
-            RefreshTargets(actor);
+            ShowTargets(kind);
+        }
+
+        /// <summary>Called by HandView's USE button on a Trick card.</summary>
+        public void SelectTrick(Card card)
+        {
+            Unit actor = Match.CurrentHunter;
+            if (actor == null || actor.ApRemaining < 1) return;
+            ActionTargeting.Kind kind = ActionTargeting.TrickTargets(Match.State, actor, card, _targets);
+            if (_targets.Count == 0) { Toast?.Invoke("no valid target for that Trick"); return; }
+            if (kind == ActionTargeting.Kind.None) { Submit(new PlayTrickCommand(actor.Id, card.InstanceId)); return; }
+            ClearSelection();
+            _selectedTrick = card;
+            Current = Mode.TrickTarget;
+            ShowTargets(kind);
+        }
+
+        private void ShowTargets(ActionTargeting.Kind kind)
+        {
+            _targetKind = kind;
+            _valid.Clear();
+            _unitAtTarget.Clear();
+            foreach (ActionTargeting.Target t in _targets)
+            {
+                _valid.Add(t.Tile);
+                if (t.UnitId >= 0) _unitAtTarget[t.Tile] = t.UnitId;
+            }
+            ShowHighlights();
+        }
+
+        private void ClearSelection()
+        {
+            _selected = null;
+            _selectedSkill = null;
+            _selectedTrick = null;
         }
 
         private void RefreshTargets(Unit actor)
@@ -142,26 +185,7 @@ namespace Vaultbreakers.Runtime.Board
                 foreach (Unit o in Match.State.Units)
                     if (o.IsActive && Match.State.AreHostile(actor, o) && o.Position.Manhattan(actor.Position) <= actor.AttackRange) _valid.Add(o.Position);
             }
-            else if (Current == Mode.SkillTarget && _selectedSkill != null)
-            {
-                if (_selectedSkill.Target == SkillTarget.Tile)
-                {
-                    foreach (GridPos p in AllWithin(actor.Position, _selectedSkill.Range))
-                        if (Match.IsReachableWithin(actor, p, _selectedSkill.Range)) _valid.Add(p);
-                }
-                else
-                    foreach (Unit o in Match.State.Units)
-                        if (o.IsActive && Match.State.AreHostile(actor, o) && o.Position.Manhattan(actor.Position) == 1
-                            && (_selectedSkill.Target != SkillTarget.AdjacentHostileHunter || o.IsHunter)) _valid.Add(o.Position);
-            }
             ShowHighlights();
-        }
-
-        private static IEnumerable<GridPos> AllWithin(GridPos c, int r)
-        {
-            for (int dy = -r; dy <= r; dy++)
-                for (int dx = -r; dx <= r; dx++)
-                    if (System.Math.Abs(dx) + System.Math.Abs(dy) <= r) yield return new GridPos(c.X + dx, c.Y + dy);
         }
 
         // ------------------------------------------------------------------ confirm
@@ -169,7 +193,10 @@ namespace Vaultbreakers.Runtime.Board
         private void OnConfirm(InputAction.CallbackContext ctx)
         {
             if (!TryActor(ctx, out Unit actor) || !_valid.Contains(_cursorPos)) return;
+            // A mouse click on a UI button (hand, panels) must not also act on the board tile under the cursor.
+            if (ctx.control.device is Mouse && EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
             Unit target = Match.State.UnitAt(_cursorPos);
+            int targetId = _unitAtTarget.TryGetValue(_cursorPos, out int id) ? id : -1;
             switch (Current)
             {
                 case Mode.Move: Submit(new MoveCommand(actor.Id, _selected.InstanceId, _cursorPos)); break;
@@ -179,9 +206,12 @@ namespace Vaultbreakers.Runtime.Board
                     Clear();
                     break;
                 case Mode.SkillTarget:
-                    Submit(_selectedSkill.Target == SkillTarget.Tile
+                    Submit(_targetKind == ActionTargeting.Kind.Tile
                         ? new UseSkillCommand(actor.Id, _selectedSkill.Id, -1, _cursorPos)
-                        : new UseSkillCommand(actor.Id, _selectedSkill.Id, target != null ? target.Id : -1));
+                        : new UseSkillCommand(actor.Id, _selectedSkill.Id, targetId));
+                    break;
+                case Mode.TrickTarget:
+                    Submit(new PlayTrickCommand(actor.Id, _selectedTrick.InstanceId, targetId));
                     break;
             }
         }
@@ -197,10 +227,10 @@ namespace Vaultbreakers.Runtime.Board
 
         public void Clear()
         {
-            _selected = null;
-            _selectedSkill = null;
+            ClearSelection();
             Current = Mode.Idle;
             _valid.Clear();
+            _unitAtTarget.Clear();
             ShowHighlights();
         }
 

@@ -47,6 +47,7 @@ namespace Vaultbreakers.Core.Match
         public string PassiveId;      // class passive (PassiveIds)
         public bool MovedThisTurn;    // Ranger Steady Aim
         public string FamiliarId;     // equipped familiar (its active is in Skills)
+        public string FamiliarColor;  // cosmetic color variant (HUD / board tint only)
         public int RelicTurnsHeld;    // Σ relics carried at each of this hunter's turn starts (final collapse tie-break)
         public readonly StatusContainer Statuses = new StatusContainer();
         public readonly List<LootItem> Carried = new List<LootItem>(4);
@@ -89,7 +90,8 @@ namespace Vaultbreakers.Core.Match
             AttackRange = o.AttackRange; MonsterMove = o.MonsterMove; MonsterGuardPips = o.MonsterGuardPips;
             AttacksPerWorldPhase = o.AttacksPerWorldPhase; BrainId = o.BrainId; IsDown = o.IsDown; IsExtracted = o.IsExtracted;
             ConsecutiveTimeouts = o.ConsecutiveTimeouts; HoldWitnessMask = o.HoldWitnessMask; IsPursuer = o.IsPursuer; IsElite = o.IsElite;
-            PassiveId = o.PassiveId; MovedThisTurn = o.MovedThisTurn; FamiliarId = o.FamiliarId; RelicTurnsHeld = o.RelicTurnsHeld;
+            PassiveId = o.PassiveId; MovedThisTurn = o.MovedThisTurn; FamiliarId = o.FamiliarId; FamiliarColor = o.FamiliarColor;
+            RelicTurnsHeld = o.RelicTurnsHeld;
         }
     }
 

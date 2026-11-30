@@ -267,12 +267,14 @@ namespace Vaultbreakers.EditorTools
                 float x0 = 0.42f + col * 0.29f, y1 = 0.86f - row * 0.27f;
                 Transform seat = Panel(canvas, $"Seat{i + 1}", new Color(0.15f, 0.16f, 0.2f, 0.9f), Box(x0, y1 - 0.25f, x0 + 0.27f, y1)).transform;
                 SerializedProperty el = slots.GetArrayElementAtIndex(i);
-                el.FindPropertyRelative("title").objectReferenceValue = Text(seat, "Title", "Press any button to join", 28, Box(0.03f, 0.7f, 0.97f, 0.97f));
-                el.FindPropertyRelative("hunterLabel").objectReferenceValue = Text(seat, "Hunter", "", 26, Box(0.03f, 0.45f, 0.97f, 0.7f));
-                el.FindPropertyRelative("addBotButton").objectReferenceValue = Btn(seat, "AddBot", "ADD BOT", Box(0.03f, 0.05f, 0.48f, 0.4f));
-                el.FindPropertyRelative("difficultyButton").objectReferenceValue = Btn(seat, "Difficulty", "LEVEL", Box(0.03f, 0.05f, 0.31f, 0.4f));
-                el.FindPropertyRelative("classButton").objectReferenceValue = Btn(seat, "Class", "CLASS", Box(0.35f, 0.05f, 0.64f, 0.4f));
-                el.FindPropertyRelative("removeButton").objectReferenceValue = Btn(seat, "Remove", "REMOVE", Box(0.68f, 0.05f, 0.97f, 0.4f));
+                el.FindPropertyRelative("title").objectReferenceValue = Text(seat, "Title", "Press any button to join", 26, Box(0.03f, 0.76f, 0.97f, 0.98f));
+                el.FindPropertyRelative("hunterLabel").objectReferenceValue = Text(seat, "Hunter", "", 20, Box(0.03f, 0.53f, 0.97f, 0.76f));
+                el.FindPropertyRelative("gearButton").objectReferenceValue = Btn(seat, "Gear", "GEAR", Box(0.03f, 0.29f, 0.48f, 0.5f));
+                el.FindPropertyRelative("familiarButton").objectReferenceValue = Btn(seat, "Familiar", "FAMILIAR", Box(0.52f, 0.29f, 0.97f, 0.5f));
+                el.FindPropertyRelative("addBotButton").objectReferenceValue = Btn(seat, "AddBot", "ADD BOT", Box(0.03f, 0.03f, 0.48f, 0.25f));
+                el.FindPropertyRelative("difficultyButton").objectReferenceValue = Btn(seat, "Difficulty", "LEVEL", Box(0.03f, 0.03f, 0.31f, 0.25f));
+                el.FindPropertyRelative("classButton").objectReferenceValue = Btn(seat, "Class", "CLASS", Box(0.35f, 0.03f, 0.64f, 0.25f));
+                el.FindPropertyRelative("removeButton").objectReferenceValue = Btn(seat, "Remove", "REMOVE", Box(0.68f, 0.03f, 0.97f, 0.25f));
             }
             so.ApplyModifiedPropertiesWithoutUndo();
             Wire(lobby, ("presetLabel", preset), ("prevPreset", prev), ("nextPreset", next),

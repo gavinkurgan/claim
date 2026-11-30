@@ -26,6 +26,8 @@ namespace Vaultbreakers.Runtime.Flow
             public Button difficultyButton; // cycles Easy → Normal → Hard
             public Button removeButton;
             public Button classButton;      // cycles the unlocked classes
+            public Button gearButton;       // Level-Sync gear kit on/off
+            public Button familiarButton;   // cycles: none → each owned familiar (with its cosmetic color)
         }
 
         [SerializeField] private SeatSlot[] slots = new SeatSlot[LobbyRules.MaxSeats];
@@ -53,6 +55,8 @@ namespace Vaultbreakers.Runtime.Flow
         private readonly List<RulesetDefinition> _presets = new List<RulesetDefinition>();
         private readonly List<ClassDefinition> _classes = new List<ClassDefinition>();
         private readonly string[] _seatClass = new string[LobbyRules.MaxSeats];
+        private readonly bool[] _seatGear = new bool[LobbyRules.MaxSeats];
+        private readonly int[] _seatFamiliar = { -1, -1, -1, -1, -1, -1 }; // index into Profile.Familiars
         private int _preset;
         private TimeLimitChoice _timeLimit = TimeLimitChoice.PursuersSuddenDeath;
         private int _timer;
@@ -75,6 +79,8 @@ namespace Vaultbreakers.Runtime.Flow
                 slots[i].difficultyButton.onClick.AddListener(() => _seats.CycleBotDifficulty(seat));
                 slots[i].removeButton.onClick.AddListener(() => _seats.RemoveSeat(seat));
                 slots[i].classButton.onClick.AddListener(() => CycleClass(seat));
+                if (slots[i].gearButton != null) slots[i].gearButton.onClick.AddListener(() => { _seatGear[seat] = !_seatGear[seat]; Refresh(); });
+                if (slots[i].familiarButton != null) slots[i].familiarButton.onClick.AddListener(() => CycleFamiliar(seat));
             }
             prevPreset.onClick.AddListener(() => { _preset = (_preset + _presets.Count - 1) % _presets.Count; Refresh(); });
             nextPreset.onClick.AddListener(() => { _preset = (_preset + 1) % _presets.Count; Refresh(); });
@@ -114,6 +120,25 @@ namespace Vaultbreakers.Runtime.Flow
             Refresh();
         }
 
+        private void CycleFamiliar(int seat)
+        {
+            int owned = _flow.Profile.Familiars.Count;
+            _seatFamiliar[seat] = owned == 0 ? -1 : (_seatFamiliar[seat] + 2) % (owned + 1) - 1; // -1 (none) → 0 → … → owned-1 → -1
+            Refresh();
+        }
+
+        private string LoadoutText(int seat)
+        {
+            string text = _seatGear[seat] ? " · Gear" : "";
+            int f = _seatFamiliar[seat];
+            if (f >= 0 && f < _flow.Profile.Familiars.Count)
+            {
+                Core.Familiars.FamiliarInstance fam = _flow.Profile.Familiars[f];
+                text += $" · {fam.FamiliarDefId} ({fam.ColorId})";
+            }
+            return text;
+        }
+
         private void Refresh()
         {
             IReadOnlyList<LocalPlayerRegistry.Seat> seats = _seats.Seats;
@@ -124,7 +149,10 @@ namespace Vaultbreakers.Runtime.Flow
                 SeatSlot ui = slots[i];
                 if (s.Occupied && _seatClass[i] == null && _classes.Count > 0) _seatClass[i] = _classes[i % _classes.Count].Id;
                 ui.title.SetText(!s.Occupied ? "Press any button to join" : s.IsBot ? $"Bot ({s.Difficulty})" : $"Player {++humanNumber}");
-                ui.hunterLabel.SetText(s.Occupied ? _seatClass[i] ?? "-" : "");
+                if (!s.Occupied) { _seatGear[i] = false; _seatFamiliar[i] = -1; }
+                ui.hunterLabel.SetText(s.Occupied ? (_seatClass[i] ?? "-") + LoadoutText(i) : "");
+                if (ui.gearButton != null) ui.gearButton.gameObject.SetActive(s.Occupied);
+                if (ui.familiarButton != null) ui.familiarButton.gameObject.SetActive(s.Occupied);
                 ui.addBotButton.gameObject.SetActive(!s.Occupied);
                 ui.difficultyButton.gameObject.SetActive(s.Occupied && s.IsBot);
                 ui.removeButton.gameObject.SetActive(s.Occupied);
@@ -157,18 +185,28 @@ namespace Vaultbreakers.Runtime.Flow
             ApplyTimerPreset(rules.Timer, _timer);
 
             var ids = new List<string>(); var bots = new List<bool>(); var levels = new List<BotDifficulty>();
+            var loadouts = new List<Core.Content.SeatLoadout>();
             IReadOnlyList<LocalPlayerRegistry.Seat> seats = _seats.Seats;
             for (int i = 0; i < seats.Count; i++)
             {
                 if (!seats[i].Occupied) continue;
                 ids.Add(_seatClass[i]);
+                var loadout = new Core.Content.SeatLoadout { Gear = _seatGear[i] };
+                int f = _seatFamiliar[i];
+                if (f >= 0 && f < _flow.Profile.Familiars.Count)
+                {
+                    Core.Familiars.FamiliarInstance fam = _flow.Profile.Familiars[f];
+                    loadout.FamiliarId = fam.FamiliarDefId; loadout.FamiliarLevel = fam.Level; loadout.FamiliarColor = fam.ColorId;
+                }
+                loadouts.Add(loadout);
                 bots.Add(seats[i].IsBot);
                 levels.Add(seats[i].Difficulty);
             }
             _flow.PendingMatch = new MatchRequest
             {
                 Rules = rules, Seed = (ulong)System.DateTime.UtcNow.Ticks,
-                SeatHunterIds = ids.ToArray(), SeatIsBot = bots.ToArray(), SeatBotDifficulty = levels.ToArray()
+                SeatHunterIds = ids.ToArray(), SeatIsBot = bots.ToArray(), SeatBotDifficulty = levels.ToArray(),
+                SeatLoadouts = loadouts.ToArray()
             };
             _flow.Go(FlowState.Match);
         }

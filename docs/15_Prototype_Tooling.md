@@ -53,8 +53,24 @@ LT to peek** · **1–6 / face buttons + shoulders lock a secret card**. Click a
 The builder logs a warning for every field or input action it fails to wire, so problems surface by name instead of as
 silent null references.
 
-## Known gaps in the greybox
-- **Trick cards** can only be used for movement by humans; Trick targeting UI isn't built (bots use Tricks).
-- **No familiar or gear picker** in the lobby. Matches use starter kits (the Rivalry default treats gear as cards and abilities only anyway).
-- **Single sideways Joy-Con bindings** need the Switch input package; generic gamepads and keyboard work.
-- **Placeholder visuals:** capsules, cubes and text. The first art milestone replaces them.
+## Round 2: the former gaps, now built
+
+| Gap | Now | Tested |
+|---|---|---|
+| **Trick cards (humans)** | Hand cards with an effect show **USE**. Untargeted Tricks (Scan, Lucky Find, Loot Magnet) play instantly; targeted ones (Snare, Ember, Chain Spark, Mend) highlight legal targets → confirm | ✅ Core tests + scripted-player test |
+| **Skill targeting was wrong** | The old UI only allowed adjacent targets for Lunge (range 3), Snare Shot (3) and Hawk Eye (6), and treated Blink (teleport) like Smoke Bomb (path). Targets now come from **dry-running each candidate command on a cloned match** (`Core/Match/ActionTargeting.cs`), so highlights *are* the rules. Instant skills fire immediately; cooldowns show "ready in N rounds" | ✅ Range, path, self/ally/hostile and "probe never touches the match" tests |
+| **Gear / familiar picker** | Each lobby seat (humans and bots) has **GEAR** (Level-Sync kit) and **FAMILIAR** (none → each owned familiar, shown with its cosmetic color, e.g. "pebblet (twilight)"). New profiles own all four familiars with seeded colors. `MatchRequest.SeatLoadouts` → `Loadouts.Apply` (Level Sync caps familiars at Lv 5); the ruleset's Equipment rule still decides what counts | ✅ Loadout test (cards, stats, active, color, cap) |
+| **Familiar visuals** | A perched orb on the hunter, tinted by its color variant (Prismatic cycles hues); HUD shows ✦familiar(color) and skill cooldowns | ✅ Compile check |
+| **Secret commits had no timer** | Commits use the ruleset's reaction timer: a countdown in each panel. At expiry the attacker locks their highest Strike and the defender locks the safe default (best Guard; SkipTurn → take it), with **identical lock-in visuals** | ✅ Default-choice tests |
+| **Click-through** | A mouse click on a hand or panel button no longer also acts on the board tile under the cursor | ✅ Compile check |
+
+**Scripted-player test:** a player that uses Tricks and skills *only* through the UI's highlight lists, choosing
+randomly, plays 12 full six-class matches. **Every highlighted target was accepted, and every match finished.**
+
+## Remaining gaps
+- **Single sideways Joy-Con bindings** need the Switch input package (platform access); generic gamepads and keyboard work.
+- **Placeholder visuals** (capsules, cubes, text); the first art milestone replaces them.
+- **Pass-the-pad** (several players on one controller) has no lobby option yet. Secret commits can't be private on a
+  shared pad, so the classic open exchange is the fallback.
+- **Editor-run verification:** all of this compiles against real UnityEngine plus package stubs. The first real-Unity
+  run (GameCI or your machine) is still the authoritative check.

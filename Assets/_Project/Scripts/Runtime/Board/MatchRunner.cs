@@ -65,6 +65,7 @@ namespace Vaultbreakers.Runtime.Board
                     PassiveId = cls.passiveId };
                 foreach (CardDefinition c in cls.starterDeck) h.Deck.Add(c.Runtime);
                 foreach (SkillDefinition sk in cls.skills) if (sk && sk.unlockLevel <= 10) h.Skills.Add(sk.Runtime); // Level Sync = 10
+                if (req.SeatLoadouts != null && i < req.SeatLoadouts.Length) Loadouts.Apply(h, req.SeatLoadouts[i], req.Rules.LevelSync);
                 hunters.Add(h);
             }
 

@@ -26,6 +26,7 @@ namespace Vaultbreakers.Runtime.Board
         private int _attackerCard = int.MinValue, _defenderCard = int.MinValue;
         private Commitment _attackerCommit, _defenderCommit;
         private bool _defenderCommitsHere;
+        private float _deadline = -1f; // unscaled time when unlocked commits are forced (−1 = untimed)
 
         public bool Busy => _attackerId >= 0 || defenderPanel.IsOpen;
 
@@ -46,6 +47,7 @@ namespace Vaultbreakers.Runtime.Board
             _targetId = target.Id;
             _attackerCard = _defenderCard = int.MinValue;
             attackerPanel.Begin(runner.Players, attacker.PlayerIndex, "Choose your Strike — hold Peek", strikes, false, OnAttackerLocked);
+            StartClock();
 
             // A human hunter defender commits at the same time, from their own controller.
             _defenderCommitsHere = target.IsHunter && !target.IsBot && target.Deck != null;
@@ -59,6 +61,30 @@ namespace Vaultbreakers.Runtime.Board
             foreach (Card c in defender.Deck.Hand) if (c.Def.IsReaction) reactions.Add(c);
             defenderPanel.Begin(runner.Players, defender.PlayerIndex, $"{attacker.DefinitionId} attacks! React — hold Peek",
                 reactions, true, OnDefenderLocked);
+            StartClock();
+        }
+
+        /// <summary>Secret commits use the ruleset's reaction timer (Off = untimed, the couch default).</summary>
+        private void StartClock()
+        {
+            int seconds = Match.State.Rules.Timer.ReactionSeconds;
+            _deadline = seconds > 0 ? Time.unscaledTime + seconds : -1f;
+        }
+
+        private void Update()
+        {
+            if (_deadline < 0f || Match == null) return;
+            float left = _deadline - Time.unscaledTime;
+            if (attackerPanel.IsOpen && !attackerPanel.Locked) attackerPanel.SetCountdown(left);
+            if (defenderPanel.IsOpen && !defenderPanel.Locked) defenderPanel.SetCountdown(left);
+            if (left > 0f) return;
+
+            _deadline = -1f;
+            // Timeout: lock the safe default for whoever is still deciding (same visuals as a manual lock).
+            if (attackerPanel.IsOpen && !attackerPanel.Locked && _attackerId >= 0)
+                attackerPanel.ForceLock(ExchangeDefaults.AttackerTimeoutCard(Match.State.Find(_attackerId)));
+            if (defenderPanel.IsOpen && !defenderPanel.Locked && _defenderId >= 0)
+                defenderPanel.ForceLock(ExchangeDefaults.DefenderTimeoutCard(Match.State.Find(_defenderId), Match.State.Rules.Timer.ReactionPolicy));
         }
 
         private void OnAttackerLocked(int cardId, Commitment commit) { _attackerCard = cardId; _attackerCommit = commit; TryResolve(); }
@@ -82,6 +108,7 @@ namespace Vaultbreakers.Runtime.Board
             }
             attackerPanel.Close();
             defenderPanel.Close();
+            _deadline = -1f;
             _attackerId = _defenderId = _targetId = -1;
             _defenderCommitsHere = false;
         }

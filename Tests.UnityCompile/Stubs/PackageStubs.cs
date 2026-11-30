@@ -81,7 +81,12 @@ namespace UnityEngine.InputSystem.UI
 namespace UnityEngine.EventSystems
 {
     public class UIBehaviour : MonoBehaviour { }
-    public class EventSystem : UIBehaviour { public static EventSystem current => throw null; }
+    public class EventSystem : UIBehaviour
+    {
+        public static EventSystem current => throw null;
+        public bool IsPointerOverGameObject() => throw null;
+        public bool IsPointerOverGameObject(int pointerId) => throw null;
+    }
     public abstract class BaseInputModule : UIBehaviour { }
     public abstract class BaseRaycaster : UIBehaviour { }
 }

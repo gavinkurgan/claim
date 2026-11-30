@@ -28,6 +28,7 @@ namespace Vaultbreakers.Core.Match
         public FamiliarDef Familiar;
         public int FamiliarLevel = 1;
         public SkillDef FamiliarActive;
+        public string FamiliarColor;  // cosmetic only
     }
 
     public sealed class MonsterSetup
@@ -74,7 +75,7 @@ namespace Vaultbreakers.Core.Match
                     TeamId = rules.Family == ModeFamily.Rivalry ? 10 + i : 1,
                     IsBot = h.IsBot, Position = dungeon.Starts[i], SpawnPosition = dungeon.Starts[i],
                     Stats = stats, Hp = stats.MaxHp, AttackRange = h.AttackRange,
-                    PassiveId = h.PassiveId, FamiliarId = h.Familiar?.Id,
+                    PassiveId = h.PassiveId, FamiliarId = h.Familiar?.Id, FamiliarColor = h.FamiliarColor,
                     Deck = new Deck(cards, s.Rng.Fork(1000UL + (ulong)i))
                 };
                 u.Skills.AddRange(h.Skills);

@@ -90,6 +90,8 @@ namespace Vaultbreakers.Runtime.UI
             // Presentation-only randomness (never the simulation RNG).
             _map = ButtonMap.Create(buttons.Length, _choices.Count, (ulong)UnityEngine.Random.Range(1, int.MaxValue));
 
+            _title = title;
+            _lastShownSecond = -1;
             header.SetText(title);
             lockedBadge.SetActive(false);
             for (int i = 0; i < slots.Length; i++)
@@ -110,6 +112,28 @@ namespace Vaultbreakers.Runtime.UI
         }
 
         public void Close() => content.SetActive(false);
+
+        private string _title;
+        private int _lastShownSecond = -1;
+
+        /// <summary>Shows the remaining decision time in the header (0 or less hides it).</summary>
+        public void SetCountdown(float seconds)
+        {
+            int s = Mathf.CeilToInt(seconds);
+            if (s == _lastShownSecond) return;
+            _lastShownSecond = s;
+            header.SetText(s > 0 ? $"{_title}   ⏱ {s}" : _title);
+        }
+
+        /// <summary>Timer expiry: lock a default choice with exactly the same visuals as a manual lock-in.</summary>
+        public void ForceLock(int cardId)
+        {
+            if (!IsOpen || _locked) return;
+            _locked = true;
+            ShowFaces(false);
+            lockedBadge.SetActive(true);
+            _onLocked?.Invoke(cardId, Commitment.Create(cardId, Guid.NewGuid().ToString("N")));
+        }
 
         private void SetPeek(InputAction.CallbackContext ctx, bool down)
         {

@@ -82,6 +82,13 @@ namespace Vaultbreakers.Runtime.Prototype
                 _sb.Append(active ? "▶ " : "   ");
                 _sb.Append($"P{h.PlayerIndex + 1} {h.DefinitionId}{(h.IsBot ? " (bot)" : "")}  HP {h.Hp}/{h.Stats.MaxHp}  AP {h.ApRemaining}  ");
                 _sb.Append($"Relics {h.CarriedRelics}  Bag {h.Carried.Count}/{h.Stats.Carry}");
+                if (h.FamiliarId != null) _sb.Append($"  ✦{h.FamiliarId}({h.FamiliarColor})");
+                if (active && !h.IsBot)
+                    for (int k = 0; k < h.Skills.Count; k++)
+                    {
+                        int cd = h.Cooldowns.Remaining(h.Skills[k].Id);
+                        _sb.Append($"  [{(k == 0 ? "Q" : k == 1 ? "R" : "Fam")}:{h.Skills[k].Id}{(cd > 0 ? " " + cd : "")}]");
+                    }
                 if (h.Statuses.Has(Core.Combat.StatusType.Marked)) _sb.Append("  [MARKED]");
                 if (!h.IsActive) _sb.Append("  (down)");
                 _sb.Append('\n');

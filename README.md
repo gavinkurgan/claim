@@ -41,7 +41,7 @@ registry, save/platform/Addressables services);
 
 ## Run the tests (no Unity needed)
 ```bash
-dotnet test Tests.DotNet                       # 69 tests, ~1 s
+dotnet test Tests.DotNet                       # 76 tests, ~2 s
 dotnet test Tests.DotNet --filter "FullyQualifiedName~BalanceSimulation" --logger "console;verbosity=detailed"
                                                # 300 all-bot matches of the default Relic Race
 dotnet test Tests.DotNet --filter "FullyQualifiedName~RivalryEvaluation" --logger "console;verbosity=detailed"
