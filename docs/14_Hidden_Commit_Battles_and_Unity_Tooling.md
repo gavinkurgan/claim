@@ -26,8 +26,9 @@ Each committing player gets a `SecretCommitPanel` in their own screen corner:
 **Controls:** the button pool is South / East / West / North / L / R. A single sideways Joy-Con uses its four face
 buttons plus SL / SR; keyboard uses 1–6. If there are ever more choices than buttons, choices are paged.
 
-**Pass-the-pad seats** (several players sharing one controller) can't hide choices from each other. The lobby should
-warn about that, and the classic open exchange is still available as a ruleset option.
+**One controller per player.** Pass-the-pad (several players sharing one controller) is **not supported**: two
+players holding the same pad can't hide their picks from each other, which defeats hidden commits. Every human seat
+needs its own device (keyboard, gamepad, or one sideways Joy-Con). The classic open exchange remains a ruleset option.
 
 ### Bots under hidden commit
 Bots never see the real strike. They choose the reaction that minimizes **expected** damage over what the attacker

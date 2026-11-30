@@ -49,6 +49,7 @@ namespace UnityEditor
         public Object objectReferenceValue { get; set; }
         public int enumValueIndex { get; set; }
         public int intValue { get; set; }
+        public string stringValue { get; set; }
         public int arraySize { get; set; }
         public SerializedProperty GetArrayElementAtIndex(int index) => throw null;
         public SerializedProperty FindPropertyRelative(string relativePropertyPath) => throw null;
@@ -68,5 +69,24 @@ namespace UnityEditor.SceneManagement
         public static Scene NewScene(NewSceneSetup setup, NewSceneMode mode = NewSceneMode.Single) => throw null;
         public static bool SaveScene(Scene scene, string dstScenePath = "", bool saveAsCopy = false) => throw null;
         public static Scene OpenScene(string scenePath, OpenSceneMode mode = OpenSceneMode.Single) => throw null;
+    }
+}
+
+namespace UnityEditor
+{
+    public class AssetImporter : UnityEngine.Object
+    {
+        public static AssetImporter GetAtPath(string path) => throw null;
+        public void SaveAndReimport() => throw null;
+    }
+    public enum TextureImporterType { Default = 0, NormalMap = 1, GUI = 2, Sprite = 8, Cursor = 7, Cookie = 4, Lightmap = 6, SingleChannel = 10 }
+    public enum TextureImporterCompression { Uncompressed = 0, Compressed = 1, CompressedHQ = 2, CompressedLQ = 3 }
+    public sealed class TextureImporter : AssetImporter
+    {
+        public TextureImporterType textureType { get; set; }
+        public bool alphaIsTransparency { get; set; }
+        public bool mipmapEnabled { get; set; }
+        public UnityEngine.FilterMode filterMode { get; set; }
+        public TextureImporterCompression textureCompression { get; set; }
     }
 }

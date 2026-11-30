@@ -196,14 +196,15 @@ The sim never reads wall-clock time. Timeouts become **ordinary commands** (`End
 ### 5.1 Seats & controllers
 - Up to **6 seats**, each bound to one device (`Runtime/Input/LocalPlayerRegistry.cs`): keyboard+mouse, any gamepad,
   or one sideways Joy-Con. Press any button to join; bots fill seats.
-- **Pass-the-pad**: several seats can share a device (a curtain screen between turns hides the hand).
+- **One device per human seat. No pass-the-pad:** hidden-commit battles need each player's secret pick to stay
+  private, which is impossible when two players hold the same controller. The registry refuses to bind a device twice.
 - Input routing: gameplay input is accepted only from the device bound to the seat being awaited
   (`DeviceControlsSeat`). Menus accept any seated device.
 
 ### 5.2 Hidden hands on one screen (ranked)
 1. **Peek panels (default for Rivalry):** each seat's hand is face-down in their HUD corner; **hold a button to peek**.
    Honour system, zero friction with 6 players, preserves Counter bluffs.
-2. **Pass-the-pad curtain:** "Pass to Player 3 — press A when ready" between turns. Strict, slower.
+2. ~~Pass-the-pad curtain~~ — dropped (see 5.1).
 3. **Companion phone app** (hands on phones via local network): best UX, big scope — post-1.0 at the earliest.
 4. **Open hands:** simplest; default in Expedition/Saga (co-op benefits from shared information; table talk is the fun).
 

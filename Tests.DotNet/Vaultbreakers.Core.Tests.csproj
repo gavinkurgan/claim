@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Assets/_Project/Scripts/Core/**/*.cs" />
+    <Compile Include="../Assets/_Project/Scripts/ArtGen/**/*.cs" />
     <Compile Include="../Assets/_Project/Tests/EditMode/**/*.cs" />
   </ItemGroup>
   <ItemGroup>

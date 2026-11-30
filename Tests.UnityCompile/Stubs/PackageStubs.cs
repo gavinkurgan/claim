@@ -104,6 +104,7 @@ namespace UnityEngine.UI
     public abstract class MaskableGraphic : Graphic { }
     public class Image : MaskableGraphic
     {
+        public bool preserveAspect { get; set; }
         public enum Type { Simple, Sliced, Tiled, Filled }
         public enum FillMethod { Horizontal, Vertical, Radial90, Radial180, Radial360 }
         public Sprite sprite { get; set; }

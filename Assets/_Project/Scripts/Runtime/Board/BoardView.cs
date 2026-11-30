@@ -28,7 +28,13 @@ namespace Vaultbreakers.Runtime.Board
         [SerializeField] private GameObject unitPlaceholderPrefab;
         [SerializeField] private float tileSize = 1f;
         [SerializeField] private float moveSecondsPerTile = 0.08f;
-        [SerializeField] private GameObject lootMarkerPrefab;     // small cube: gold = relic, bronze = treasure, cyan = egg
+        [SerializeField] private GameObject lootMarkerPrefab;     // fallback cube: gold = relic, bronze = treasure, cyan = egg
+
+        [System.Serializable] public struct ArtEntry { public string id; public GameObject prefab; }
+        [Header("Generated placeholder art (Vaultbreakers → Generate Placeholder Art)")]
+        [SerializeField] private ArtEntry[] unitArt;      // class ids + enemy definition ids → model prefabs
+        [SerializeField] private ArtEntry[] familiarArt;  // familiar ids → model prefabs (body = trim, tinted by colour variant)
+        [SerializeField] private GameObject relicPrefab, treasurePrefab, eggPrefab;
         [SerializeField] private Camera frameCamera;               // positioned over the generated board
         [SerializeField] private Color[] seatColors =
         {
@@ -36,7 +42,7 @@ namespace Vaultbreakers.Runtime.Board
             new Color(1f, 0.8f, 0.2f), new Color(0.75f, 0.4f, 1f), new Color(1f, 1f, 1f)
         };
 
-        private readonly List<GameObject> _lootMarkers = new List<GameObject>(32);
+        private readonly List<GameObject>[] _lootPools = { new List<GameObject>(8), new List<GameObject>(24), new List<GameObject>(4) }; // relic, treasure, egg
         private MaterialPropertyBlock _mpb;
 
         private readonly Queue<IEnumerator> _presentation = new Queue<IEnumerator>();
@@ -89,41 +95,64 @@ namespace Vaultbreakers.Runtime.Board
                 if (t.gameObject.activeSelf != u.IsActive) t.gameObject.SetActive(u.IsActive);
                 t.position = ToWorld(u.Position);
             }
-            foreach (GameObject m in _lootMarkers) m.SetActive(false);
-            int i = 0;
-            if (lootMarkerPrefab != null)
-                foreach (var pile in _match.State.GroundLoot)
+            // Elite promotions happen mid-match: refresh monster trim tint.
+            foreach (Unit u in _match.State.Units)
+                if (!u.IsHunter && u.IsElite && _units.TryGetValue(u.Id, out Transform ev)) Tint(ev.gameObject, new Color(0.6f, 0.2f, 0.7f), trimOnly: true);
+
+            foreach (List<GameObject> pool in _lootPools) foreach (GameObject m in pool) m.SetActive(false);
+            var used = new int[3];
+            foreach (var pile in _match.State.GroundLoot)
+            {
+                bool relic = pile.Value.Exists(x => x.IsRelic), egg = pile.Value.Exists(x => x.IsEgg);
+                int kind = relic ? 0 : egg ? 2 : 1;
+                GameObject prefab = kind == 0 ? relicPrefab : kind == 2 ? eggPrefab : treasurePrefab;
+                bool generated = prefab != null;
+                if (!generated) prefab = lootMarkerPrefab;
+                if (prefab == null) continue;
+                List<GameObject> pool = _lootPools[kind];
+                if (used[kind] == pool.Count) pool.Add(Instantiate(prefab, transform));
+                GameObject marker = pool[used[kind]++];
+                marker.transform.position = ToWorld(pile.Key) + (generated ? Vector3.zero : Vector3.up * 0.35f);
+                if (!generated)
                 {
-                    if (i == _lootMarkers.Count) _lootMarkers.Add(Instantiate(lootMarkerPrefab, transform));
-                    GameObject marker = _lootMarkers[i++];
-                    bool relic = pile.Value.Exists(x => x.IsRelic), egg = pile.Value.Exists(x => x.IsEgg);
-                    marker.transform.position = ToWorld(pile.Key) + Vector3.up * 0.35f;
                     marker.transform.localScale = Vector3.one * (relic ? 0.45f : 0.3f);
                     Tint(marker, relic ? new Color(1f, 0.85f, 0.1f) : egg ? new Color(0.3f, 0.95f, 1f) : new Color(0.7f, 0.45f, 0.2f));
-                    marker.SetActive(true);
                 }
+                marker.SetActive(true);
+            }
             yield break;
         }
 
         private Transform SpawnView(Unit u)
         {
-            // MVP placeholder; production loads the class/enemy prefab by Addressable key via _assets.
-            Transform view = Instantiate(unitPlaceholderPrefab, ToWorld(u.Position), Quaternion.identity, transform).transform;
+            // Generated placeholder model by id (production: Addressable prefab by key via _assets); capsule as fallback.
+            GameObject art = Lookup(unitArt, u.DefinitionId);
+            Transform view = Instantiate(art != null ? art : unitPlaceholderPrefab, ToWorld(u.Position), Quaternion.identity, transform).transform; // models face −Z = toward the camera
             view.name = $"{u.DefinitionId}#{u.Id}";
-            Color c = u.IsHunter ? seatColors[u.PlayerIndex % seatColors.Length]
-                : u.IsPursuer ? new Color(0.1f, 0.1f, 0.12f) : u.IsElite ? new Color(0.6f, 0.1f, 0.6f) : new Color(0.45f, 0.45f, 0.45f);
-            Tint(view.gameObject, c);
-            if (!u.IsHunter) view.localScale = u.IsPursuer ? new Vector3(1.1f, 1.4f, 1.1f) : new Vector3(0.8f, 0.8f, 0.8f);
+            if (art != null)
+            {
+                // Trim submesh only: seat colour on hunters, purple on elites; monsters otherwise keep palette colours.
+                if (u.IsHunter) Tint(view.gameObject, seatColors[u.PlayerIndex % seatColors.Length], trimOnly: true);
+                else if (u.IsElite || u.DefinitionId == "monster_t5") Tint(view.gameObject, new Color(0.6f, 0.2f, 0.7f), trimOnly: true);
+            }
+            else
+            {
+                Color c = u.IsHunter ? seatColors[u.PlayerIndex % seatColors.Length]
+                    : u.IsPursuer ? new Color(0.1f, 0.1f, 0.12f) : u.IsElite ? new Color(0.6f, 0.1f, 0.6f) : new Color(0.45f, 0.45f, 0.45f);
+                Tint(view.gameObject, c);
+                if (!u.IsHunter) view.localScale = u.IsPursuer ? new Vector3(1.1f, 1.4f, 1.1f) : new Vector3(0.8f, 0.8f, 0.8f);
+            }
             if (u.FamiliarId != null)
             {
-                // Greybox familiar: a perched orb in its (cosmetic) color variant.
-                GameObject orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                Destroy(orb.GetComponent<Collider>());
-                orb.name = $"Familiar_{u.FamiliarId}_{u.FamiliarColor}";
-                orb.transform.SetParent(view, false);
-                orb.transform.localPosition = new Vector3(0.35f, 1.25f, 0f);
-                orb.transform.localScale = Vector3.one * 0.28f;
-                Tint(orb, FamiliarColorTint(u.FamiliarColor));
+                // Perched familiar in its (cosmetic) colour variant: generated model, or an orb as fallback.
+                GameObject famArt = Lookup(familiarArt, u.FamiliarId);
+                GameObject fam;
+                if (famArt != null) fam = Instantiate(famArt);
+                else { fam = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(fam.GetComponent<Collider>()); fam.transform.localScale = Vector3.one * 0.28f; }
+                fam.name = $"Familiar_{u.FamiliarId}_{u.FamiliarColor}";
+                fam.transform.SetParent(view, false);
+                fam.transform.localPosition = famArt != null ? new Vector3(0.32f, 0.78f, 0.05f) : new Vector3(0.35f, 1.25f, 0f);
+                Tint(fam, FamiliarColorTint(u.FamiliarColor), trimOnly: famArt != null);
             }
             _units[u.Id] = view;
             return view;
@@ -144,16 +173,29 @@ namespace Vaultbreakers.Runtime.Board
             }
         }
 
-        private void Tint(GameObject go, Color c)
+        /// <summary>
+        /// Tints via MaterialPropertyBlock (keeps SRP-batching friendly shared materials). trimOnly: generated models put
+        /// tintable parts in material slot 1 (the white "Trim" material), so only that slot changes.
+        /// </summary>
+        private void Tint(GameObject go, Color c, bool trimOnly = false)
         {
             _mpb ??= new MaterialPropertyBlock();
             foreach (Renderer r in go.GetComponentsInChildren<Renderer>())
             {
-                r.GetPropertyBlock(_mpb);
+                int index = trimOnly ? 1 : -1;
+                if (trimOnly && r.sharedMaterials.Length < 2) continue;
+                _mpb.Clear();
                 _mpb.SetColor("_BaseColor", c); // URP
                 _mpb.SetColor("_Color", c);     // built-in
-                r.SetPropertyBlock(_mpb);
+                if (index >= 0) r.SetPropertyBlock(_mpb, index); else r.SetPropertyBlock(_mpb);
             }
+        }
+
+        private static GameObject Lookup(ArtEntry[] table, string id)
+        {
+            if (table == null || id == null) return null;
+            foreach (ArtEntry e in table) if (e.id == id) return e.prefab;
+            return null;
         }
 
         public void BuildDungeon(DungeonResult d)

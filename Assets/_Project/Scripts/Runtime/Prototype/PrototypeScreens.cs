@@ -42,11 +42,20 @@ namespace Vaultbreakers.Runtime.Prototype
         [SerializeField] private TMP_Text toast;
         [SerializeField] private TMP_Text status;
 
+        [System.Serializable] public struct IconEntry { public string id; public Sprite sprite; }
+        [Header("Generated icons: skill_<id>, status_<name>")]
+        [SerializeField] private IconEntry[] icons;
+        [SerializeField] private Image[] skillSlots;          // Q, R, familiar
+        [SerializeField] private TMP_Text[] skillCooldowns;
+        [SerializeField] private Image[] statusSlots;         // active hunter's statuses
+        private readonly System.Collections.Generic.Dictionary<string, Sprite> _icons = new System.Collections.Generic.Dictionary<string, Sprite>();
+
         private float _bannerUntil, _revealUntil, _toastUntil;
         private readonly StringBuilder _sb = new StringBuilder(512);
 
         private void Start()
         {
+            if (icons != null) foreach (IconEntry e in icons) if (e.sprite != null) _icons[e.id] = e.sprite;
             board.Announce += text => Show(banner, text, ref _bannerUntil, 2.0f);
             board.Reveal += e =>
             {
@@ -94,6 +103,33 @@ namespace Vaultbreakers.Runtime.Prototype
                 _sb.Append('\n');
             }
             status.SetText(_sb);
+            UpdateIcons(a.Kind == InputKind.Turn ? s.Find(a.UnitId) : null);
+        }
+
+        /// <summary>Skill bar (icon + cooldown) and status icons for the hunter whose turn it is.</summary>
+        private void UpdateIcons(Unit u)
+        {
+            for (int i = 0; skillSlots != null && i < skillSlots.Length; i++)
+            {
+                bool has = u != null && i < u.Skills.Count && _icons.TryGetValue("skill_" + u.Skills[i].Id, out Sprite sp);
+                skillSlots[i].gameObject.SetActive(has);
+                if (!has) continue;
+                skillSlots[i].sprite = _icons["skill_" + u.Skills[i].Id];
+                int cd = u.Cooldowns.Remaining(u.Skills[i].Id);
+                skillSlots[i].color = cd > 0 ? new Color(1f, 1f, 1f, 0.35f) : Color.white;
+                if (skillCooldowns != null && i < skillCooldowns.Length) skillCooldowns[i].SetText(cd > 0 ? cd.ToString() : "");
+            }
+            int slot = 0;
+            if (u != null && statusSlots != null)
+                foreach (Core.Combat.StatusInstance st in u.Statuses.All)
+                {
+                    if (slot >= statusSlots.Length) break;
+                    if (!_icons.TryGetValue("status_" + st.Type.ToString().ToLowerInvariant(), out Sprite sp)) continue;
+                    statusSlots[slot].sprite = sp;
+                    statusSlots[slot].gameObject.SetActive(true);
+                    slot++;
+                }
+            for (int i = slot; statusSlots != null && i < statusSlots.Length; i++) statusSlots[i].gameObject.SetActive(false);
         }
 
         private static string Name(Unit u) => u == null ? "?" : u.IsHunter ? $"P{u.PlayerIndex + 1} {u.DefinitionId}" : u.IsPursuer ? "Reclaimer" : u.DefinitionId;

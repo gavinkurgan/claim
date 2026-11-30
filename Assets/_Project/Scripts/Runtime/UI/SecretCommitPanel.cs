@@ -43,6 +43,8 @@ namespace Vaultbreakers.Runtime.UI
         [SerializeField] private InputActionReference peek;
         [SerializeField] private Sprite[] glyphsForButton = new Sprite[6]; // per platform glyph set swapped at runtime
         [SerializeField] private string[] buttonNames = { "A · 1", "B · 2", "X · 3", "Y · 4", "L · 5", "R · 6" };
+        [SerializeField] private Sprite[] typeFrames = new Sprite[5]; // generated card frames (Strike, Guard, Counter, Dash, Trick)
+        [SerializeField] private Sprite cardBack;
 
         private LocalPlayerRegistry _seats;
         private int _seat = -1;
@@ -100,6 +102,13 @@ namespace Vaultbreakers.Runtime.UI
                 slots[i].root.SetActive(used);
                 if (!used) continue;
                 Card c = FindCard(choices, _choices[i]);
+                if (cardBack != null && slots[i].back.TryGetComponent(out Image backImage)) { backImage.sprite = cardBack; backImage.color = Color.white; }
+                if (slots[i].face.TryGetComponent(out Image faceImage))
+                {
+                    Sprite frame = c != null && typeFrames != null && (int)c.Def.Type < typeFrames.Length ? typeFrames[(int)c.Def.Type] : null;
+                    faceImage.sprite = frame;
+                    faceImage.color = frame != null ? Color.white : new Color(0.75f, 0.73f, 0.68f); // "take it" stays plain
+                }
                 slots[i].pips.SetText(c != null ? c.Def.Pips.ToString() : "—");
                 slots[i].type.SetText(c != null ? c.Def.Type.ToString().ToUpperInvariant() : "TAKE IT");
                 int button = _map.ButtonForSlot(i);

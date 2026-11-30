@@ -7,7 +7,8 @@
         "Vaultbreakers.Runtime",
         "Unity.InputSystem",
         "Unity.TextMeshPro",
-        "UnityEngine.UI"
+        "UnityEngine.UI",
+        "Vaultbreakers.ArtGen"
     ],
     "includePlatforms": [
         "Editor"

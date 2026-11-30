@@ -69,8 +69,7 @@ randomly, plays 12 full six-class matches. **Every highlighted target was accept
 
 ## Remaining gaps
 - **Single sideways Joy-Con bindings** need the Switch input package (platform access); generic gamepads and keyboard work.
-- **Placeholder visuals** (capsules, cubes, text); the first art milestone replaces them.
-- **Pass-the-pad** (several players on one controller) has no lobby option yet. Secret commits can't be private on a
-  shared pad, so the classic open exchange is the fallback.
+- **Placeholder visuals:** generated placeholder art now exists (docs/16); final art replaces it.
+- **Pass-the-pad is removed by design:** one device per human seat, so secret commits stay private.
 - **Editor-run verification:** all of this compiles against real UnityEngine plus package stubs. The first real-Unity
   run (GameCI or your machine) is still the authoritative check.

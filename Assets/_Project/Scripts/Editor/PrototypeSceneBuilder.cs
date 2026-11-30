@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using TMPro;
 using UnityEditor;
+using PlaceholderModels = Vaultbreakers.ArtGen.PlaceholderModels;
+using PlaceholderTextures = Vaultbreakers.ArtGen.PlaceholderTextures;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -48,6 +50,8 @@ namespace Vaultbreakers.EditorTools
             if (!EnsureTextMeshPro()) return;
 
             GameDatabase db = ContentAssetGenerator.Generate();
+            int artCount = PlaceholderArtGenerator.Generate(); // models, card frames, icons (Assets/_Project/Art/Generated)
+            if (artCount == 0) Warnings.Add("No placeholder art generated: greybox primitives are used instead.");
             ContentAssetGenerator.EnsureFolder(Scenes);
             ContentAssetGenerator.EnsureFolder(Prefabs);
             ContentAssetGenerator.EnsureFolder(Materials);
@@ -314,6 +318,12 @@ namespace Vaultbreakers.EditorTools
             GameObject cursor = (GameObject)PrefabUtility.InstantiatePrefab(p.Cursor);
             cursor.name = "Cursor";
 
+            // Generated placeholder art wins; greybox primitives remain as the fallback.
+            GameObject Art(string id, GameObject fallback) { GameObject g = PlaceholderArtGenerator.Prefab(id); return g != null ? g : fallback; }
+            p.Floor = Art("tile_floor", p.Floor); p.Wall = Art("tile_wall", p.Wall); p.Water = Art("tile_water", p.Water);
+            p.Rubble = Art("tile_rubble", p.Rubble); p.Lava = Art("tile_lava", p.Lava); p.High = Art("tile_highground", p.High);
+            p.Exit = Art("tile_exit", p.Exit);
+
             var tileSo = new SerializedObject(board);
             SerializedProperty tiles = tileSo.FindProperty("tilePrefabs");
             var map = new (TileType, GameObject)[]
@@ -329,7 +339,11 @@ namespace Vaultbreakers.EditorTools
                 el.FindPropertyRelative("prefab").objectReferenceValue = map[i].Item2;
             }
             tileSo.ApplyModifiedPropertiesWithoutUndo();
-            Wire(board, ("wallPrefab", p.Wall), ("unitPlaceholderPrefab", p.Unit), ("lootMarkerPrefab", p.Loot), ("frameCamera", cam));
+            Wire(board, ("wallPrefab", p.Wall), ("unitPlaceholderPrefab", p.Unit), ("lootMarkerPrefab", p.Loot), ("frameCamera", cam),
+                ("relicPrefab", PlaceholderArtGenerator.Prefab("loot_relic")), ("treasurePrefab", PlaceholderArtGenerator.Prefab("loot_treasure")),
+                ("eggPrefab", PlaceholderArtGenerator.Prefab("loot_egg")));
+            WireArtTable(board, "unitArt", PlaceholderModels.Hunters.Concat(PlaceholderModels.Enemies));
+            WireArtTable(board, "familiarArt", PlaceholderModels.Familiars);
 
             // ---- UI
             Transform canvas = Canvas("HUD");
@@ -346,8 +360,11 @@ namespace Vaultbreakers.EditorTools
             toast.color = new Color(1f, 0.6f, 0.5f);
             TMP_Text status = Text(canvas, "Status", "", 22, Box(0.01f, 0.72f, 0.45f, 0.99f));
             status.alignment = TextAlignmentOptions.TopLeft;
-            Wire(canvas.gameObject.AddComponent<MatchHud>(), ("runner", runner), ("board", board), ("boardController", controller),
+            MatchHud hud = canvas.gameObject.AddComponent<MatchHud>();
+            Wire(hud, ("runner", runner), ("board", board), ("boardController", controller),
                 ("banner", banner), ("reveal", reveal), ("toast", toast), ("status", status));
+            BuildHudIcons(canvas, hud);
+            foreach (Object cardUi in new Object[] { hand, attackerPanel, defenderPanel }) WireCardArt(cardUi);
 
             Wire(runner, ("board", board), ("timerView", timer));
             Wire(exchange, ("runner", runner), ("attackerPanel", attackerPanel), ("defenderPanel", defenderPanel));
@@ -357,6 +374,91 @@ namespace Vaultbreakers.EditorTools
                 ("toggleMoveAction", In(input, "Board/ToggleMove")), ("skill1", In(input, "Board/Skill1")), ("skill2", In(input, "Board/Skill2")),
                 ("attack", In(input, "Board/Attack")), ("exchange", exchange));
             return Save(s, "Match");
+        }
+
+        /// <summary>Fills a BoardView ArtEntry[] (id → generated prefab); missing prefabs are skipped (fallback capsule/orb).</summary>
+        private static void WireArtTable(Object target, string field, IEnumerable<string> ids)
+        {
+            var so = new SerializedObject(target);
+            SerializedProperty arr = so.FindProperty(field);
+            if (arr == null) { Warnings.Add($"{target.GetType().Name}.{field} not found"); return; }
+            var entries = ids.Select(id => (id, prefab: PlaceholderArtGenerator.Prefab(id))).Where(e => e.prefab != null).ToList();
+            arr.arraySize = entries.Count;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                SerializedProperty el = arr.GetArrayElementAtIndex(i);
+                el.FindPropertyRelative("id").stringValue = entries[i].id;
+                el.FindPropertyRelative("prefab").objectReferenceValue = entries[i].prefab;
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>Card frames (CardType order) + card back on any component with typeFrames/cardBack fields.</summary>
+        private static void WireCardArt(Object target)
+        {
+            var so = new SerializedObject(target);
+            SerializedProperty frames = so.FindProperty("typeFrames");
+            if (frames == null) { Warnings.Add($"{target.GetType().Name}.typeFrames not found"); return; }
+            string[] types = { "strike", "guard", "counter", "dash", "trick" };
+            frames.arraySize = types.Length;
+            for (int i = 0; i < types.Length; i++)
+                frames.GetArrayElementAtIndex(i).objectReferenceValue = PlaceholderArtGenerator.Sprite($"Cards/frame_{types[i]}.png");
+            SerializedProperty back = so.FindProperty("cardBack");
+            if (back != null) back.objectReferenceValue = PlaceholderArtGenerator.Sprite("Cards/card_back.png");
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>Skill bar (Q, R, familiar) with cooldown numbers + a row of status icons, bottom-left.</summary>
+        private static void BuildHudIcons(Transform canvas, MatchHud hud)
+        {
+            var skillImages = new List<Image>();
+            var cooldowns = new List<TMP_Text>();
+            string[] keys = { "Q", "R", "FAM" };
+            for (int i = 0; i < 3; i++)
+            {
+                float x0 = 0.01f + i * 0.055f;
+                Image img = Panel(canvas, $"Skill{i + 1}", Color.white, Box(x0, 0.13f, x0 + 0.05f, 0.22f)).GetComponent<Image>();
+                img.preserveAspect = true;
+                TMP_Text cd = Text(img.transform, "Cooldown", "", 40, Box(0, 0, 1, 1));
+                Text(img.transform, "Key", keys[i], 16, Box(0, -0.25f, 1, 0));
+                skillImages.Add(img);
+                cooldowns.Add(cd);
+            }
+            var statusImages = new List<Image>();
+            for (int i = 0; i < 6; i++)
+            {
+                float x0 = 0.01f + i * 0.03f;
+                Image img = Panel(canvas, $"Status{i + 1}", Color.white, Box(x0, 0.07f, x0 + 0.028f, 0.115f)).GetComponent<Image>();
+                img.preserveAspect = true;
+                statusImages.Add(img);
+            }
+            var so = new SerializedObject(hud);
+            void Fill<T>(string field, List<T> items) where T : Object
+            {
+                SerializedProperty arr = so.FindProperty(field);
+                if (arr == null) { Warnings.Add($"MatchHud.{field} not found"); return; }
+                arr.arraySize = items.Count;
+                for (int i = 0; i < items.Count; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = items[i];
+            }
+            Fill("skillSlots", skillImages);
+            Fill("skillCooldowns", cooldowns);
+            Fill("statusSlots", statusImages);
+            var icons = PlaceholderTextures.Skills.Select(id => ("skill_" + id, $"Icons/Skills/skill_{id}.png"))
+                .Concat(PlaceholderTextures.Statuses.Select(id => ("status_" + id, $"Icons/Status/status_{id}.png")))
+                .Select(e => (e.Item1, sprite: PlaceholderArtGenerator.Sprite(e.Item2))).Where(e => e.sprite != null).ToList();
+            SerializedProperty iconArr = so.FindProperty("icons");
+            if (iconArr != null)
+            {
+                iconArr.arraySize = icons.Count;
+                for (int i = 0; i < icons.Count; i++)
+                {
+                    SerializedProperty el = iconArr.GetArrayElementAtIndex(i);
+                    el.FindPropertyRelative("id").stringValue = icons[i].Item1;
+                    el.FindPropertyRelative("sprite").objectReferenceValue = icons[i].sprite;
+                }
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+            foreach (Image img in skillImages.Concat(statusImages)) img.gameObject.SetActive(false);
         }
 
         private static TurnTimerView BuildTimer(Transform canvas)

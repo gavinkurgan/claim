@@ -17,6 +17,7 @@ Unity 6 LTS · C# · URP · Windows (Steam) first, Nintendo Switch second.
 | [05 Procedural Generation](docs/05_Procedural_Generation.md) | Dungeon pipeline + fairness pass, treasure, spawning, event deck, difficulty, Omens |
 | [06 Production Plan](docs/06_Production_Plan.md) | MVP → Vertical Slice → Early Access → 1.0 roadmaps, task breakdowns, MoSCoW, risks |
 | [07 Art Direction](docs/07_Art_Direction.md) | Pipeline, character/environment/UI style, animation lists, optimization, polygon budgets |
+| [16 Placeholder Art & Open Items](docs/16_Placeholder_Art_and_Open_Items.md) | Generated models/cards/icons (with contact sheets), one controller per player, the full open-items list |
 | [15 Prototype Tooling](docs/15_Prototype_Tooling.md) | **Start here to play:** content catalog, one-click asset & scene generation, compile checks, your 15-minute setup |
 | [14 Hidden-Commit Battles & Unity Tooling](docs/14_Hidden_Commit_Battles_and_Unity_Tooling.md) | Secret simultaneous card reveals on a shared screen, bot reasoning, simulation impact, tooling plan for the Unity prototype |
 | [13 Hard Bot, Familiar Colors & Design Q&A](docs/13_Hard_Bot_Colors_and_Design_QA.md) | Look-ahead Hard bot, cosmetic familiar colors, points-mode proposal, deck archetypes, battle flow vs the original, Unity work plan |
@@ -37,11 +38,13 @@ corruption-tolerant save system.
 `Data` holds ScriptableObject definitions; `Runtime` holds the thin Unity layer (composition root, game-flow FSM, match
 runner, board view with presentation queue, MVP board controller / hand view / reaction panel, timer UI, 6-seat input
 registry, save/platform/Addressables services);
-`Editor` has a content validator.
+`ArtGen` generates all placeholder models, card frames and icons (engine-free);
+`Editor` has a content validator, the asset/scene builders and the placeholder-art importer.
 
 ## Run the tests (no Unity needed)
 ```bash
-dotnet test Tests.DotNet                       # 76 tests, ~2 s
+dotnet test Tests.DotNet                       # 82 tests, ~2 s
+dotnet run --project Tools.ArtPreview -- out   # render placeholder art contact sheets + all textures to ./out
 dotnet test Tests.DotNet --filter "FullyQualifiedName~BalanceSimulation" --logger "console;verbosity=detailed"
                                                # 300 all-bot matches of the default Relic Race
 dotnet test Tests.DotNet --filter "FullyQualifiedName~RivalryEvaluation" --logger "console;verbosity=detailed"

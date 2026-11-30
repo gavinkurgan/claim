@@ -36,6 +36,9 @@ namespace Vaultbreakers.Runtime.UI
         [SerializeField] private CardSlot[] slots = new CardSlot[7]; // hand limit 7: pre-built, never instantiated
         [SerializeField] private TMP_Text apLabel;
         [SerializeField] private InputActionReference peek; // hold to see your own face-down hand (Rivalry)
+        [Tooltip("Generated card frames by CardType order: Strike, Guard, Counter, Dash, Trick")]
+        [SerializeField] private Sprite[] typeFrames = new Sprite[5];
+        [SerializeField] private Sprite cardBack;
         [SerializeField] private Color strike = new Color(0.86f, 0.27f, 0.25f), guard = new Color(0.30f, 0.70f, 0.38f),
             counter = new Color(0.58f, 0.35f, 0.80f), dash = new Color(0.25f, 0.55f, 0.90f), trick = new Color(0.90f, 0.72f, 0.25f);
 
@@ -106,7 +109,10 @@ namespace Vaultbreakers.Runtime.UI
                 s.faceDown.SetActive(hidden);
                 s.pips.SetText("{0}", c.Def.Pips);
                 s.typeLabel.SetText(c.Def.Type.ToString().ToUpperInvariant());
-                s.frame.color = ColorFor(c.Def.Type);
+                Sprite frameSprite = typeFrames != null && (int)c.Def.Type < typeFrames.Length ? typeFrames[(int)c.Def.Type] : null;
+                s.frame.sprite = frameSprite;
+                s.frame.color = frameSprite != null ? Color.white : ColorFor(c.Def.Type);
+                if (cardBack != null && s.faceDown.TryGetComponent(out Image back)) { back.sprite = cardBack; back.color = Color.white; }
                 // Hidden-commit: Strikes are chosen secretly in the exchange, never by highlighting a card in the shared hand.
                 bool hiddenStrike = m.State.Rules.HiddenCommit && c.Def.Type == CardType.Strike;
                 bool usableTrick = c.Def.Type == CardType.Trick && !string.IsNullOrEmpty(c.Def.EffectId);
