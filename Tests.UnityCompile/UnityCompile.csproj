@@ -3,7 +3,7 @@
    - real UnityEngine reference assemblies (NuGet "UnityEngine.Modules", Unity 2021.3 API surface)
    - real Newtonsoft.Json
    - hand-written stubs (Stubs/) for package & editor APIs: Input System, uGUI/EventSystems, TextMeshPro,
-     Addressables, UnityEditor — declared with their real signatures, but NOT the real implementations.
+     Addressables, URP, UnityEditor — declared with their real signatures, but NOT the real implementations.
   Catches: typos, wrong member names/types in our code, misuse of UnityEngine APIs, asmdef-crossing mistakes.
   Does NOT prove: package APIs match exactly, editor behaviour, serialization. The authoritative check is
   .github/workflows/unity-ci.yml (GameCI, real Unity) once a license secret is configured.
@@ -17,7 +17,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <DefineConstants>UNITY_EDITOR;UNITY_2021_3_OR_NEWER</DefineConstants>
+    <DefineConstants>UNITY_EDITOR;UNITY_2021_3_OR_NEWER;VB_URP</DefineConstants>
     <NoWarn>CS0067;CS0414;CS0649;CS0169;CS1998</NoWarn>
   </PropertyGroup>
   <ItemGroup>

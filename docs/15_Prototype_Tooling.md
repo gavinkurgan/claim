@@ -27,8 +27,12 @@ This implements the "speedy workarounds" from [doc 14 §2](14_Hidden_Commit_Batt
 
 ## Your steps (about 15 minutes)
 
-1. Install **Unity 6** (6000.0 LTS or newer) via Unity Hub. Add the repo folder as a project
-   (`ProjectSettings/ProjectVersion.txt` pins 6000.0.23f1; a newer 6.x is fine, just accept the upgrade prompt).
+1. Install **Unity 6000.6.11f1** via Unity Hub (`ProjectSettings/ProjectVersion.txt` pins it; another 6.x works after
+   the upgrade prompt). Add the repo folder as a project. On first open Unity resolves the editor-bundled package
+   versions (URP, uGUI, Test Framework) and writes `packages-lock.json` and the rest of `ProjectSettings/`: commit those.
+   **Build Prototype Scenes** creates and assigns a URP asset (`Assets/_Project/Settings/Rendering/VB_URP.asset`) if
+   none is active, because newer Unity 6 releases deprecate the Built-in pipeline. Also available as
+   **Vaultbreakers → Set Up URP**.
 2. On first open, Unity resolves packages. If asked to **enable the new Input System backend**, say **Yes** (the editor restarts).
 3. Menu **Vaultbreakers → Build Prototype Scenes**. On the very first run it imports TextMeshPro essentials and asks you
    to run it again; do so.

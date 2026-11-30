@@ -49,6 +49,7 @@ namespace Vaultbreakers.EditorTools
             Warnings.Clear();
             if (!EnsureTextMeshPro()) return;
 
+            if (!RenderPipelineSetup.EnsureUrp()) Warnings.Add("URP not active: materials use the Built-in Standard shader (deprecated in newer Unity 6).");
             GameDatabase db = ContentAssetGenerator.Generate();
             int artCount = PlaceholderArtGenerator.Generate(); // models, card frames, icons (Assets/_Project/Art/Generated)
             if (artCount == 0) Warnings.Add("No placeholder art generated: greybox primitives are used instead.");
