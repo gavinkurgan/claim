@@ -35,19 +35,19 @@ namespace Vaultbreakers.Core.Match
         public int ApRemaining;
         public int AttackRange = 1;
         public int MonsterMove = 3;
-        public int MonsterGuardPips;
-        public int AttacksPerWorldPhase = 1;  // monsters auto-guard with this value (0 = never)
+        public int MonsterGuardPips;          // monsters auto-guard with this value (0 = never)
+        public int AttacksPerWorldPhase = 1;
         public string BrainId;        // utility AI profile for monsters
         public bool IsDown;
         public bool IsExtracted;
         public int ConsecutiveTimeouts;
-        public int HoldWitnessMask;
-        public bool IsPursuer;
+        public int HoldWitnessMask;   // Grab & Hold: seats that have started a turn since this hunter began holding
+        public bool IsPursuer;        // overtime Reclaimer: chases the relic leader, reclaims relics on KO
         public bool IsElite;
         public string PassiveId;      // class passive (PassiveIds)
         public bool MovedThisTurn;    // Ranger Steady Aim
         public string FamiliarId;     // equipped familiar (its active is in Skills)
-        public int RelicTurnsHeld;    // Σ relics carried at each of this hunter's turn starts (final collapse tie-break)        // overtime hunter-killer: chases the relic leader, captures relics on KO   // Grab & Hold: seats that have started a turn since this hunter began holding
+        public int RelicTurnsHeld;    // Σ relics carried at each of this hunter's turn starts (final collapse tie-break)
         public readonly StatusContainer Statuses = new StatusContainer();
         public readonly List<LootItem> Carried = new List<LootItem>(4);
         public readonly List<SkillDef> Skills = new List<SkillDef>(3);
@@ -63,6 +63,33 @@ namespace Vaultbreakers.Core.Match
         {
             for (int i = 0; i < Skills.Count; i++) if (Skills[i].Id == id) return Skills[i];
             return null;
+        }
+
+        /// <summary>Deep copy for AI look-ahead. Shared decks (the monster world deck) map to one clone via <paramref name="decks"/>.</summary>
+        internal Unit Clone(Dictionary<Deck, Deck> decks)
+        {
+            var fresh = new Unit();
+            fresh.CopyScalarsFrom(this);
+            fresh.Statuses.CopyFrom(Statuses);
+            fresh.Carried.AddRange(Carried);
+            fresh.Skills.AddRange(Skills);
+            fresh.Cooldowns.CopyFrom(Cooldowns);
+            if (Deck != null)
+            {
+                if (!decks.TryGetValue(Deck, out Deck d)) decks[Deck] = d = Deck.Clone();
+                fresh.Deck = d;
+            }
+            return fresh;
+        }
+
+        private void CopyScalarsFrom(Unit o)
+        {
+            Id = o.Id; DefinitionId = o.DefinitionId; Kind = o.Kind; PlayerIndex = o.PlayerIndex; TeamId = o.TeamId; IsBot = o.IsBot;
+            Position = o.Position; SpawnPosition = o.SpawnPosition; Stats = o.Stats; Hp = o.Hp; ApRemaining = o.ApRemaining;
+            AttackRange = o.AttackRange; MonsterMove = o.MonsterMove; MonsterGuardPips = o.MonsterGuardPips;
+            AttacksPerWorldPhase = o.AttacksPerWorldPhase; BrainId = o.BrainId; IsDown = o.IsDown; IsExtracted = o.IsExtracted;
+            ConsecutiveTimeouts = o.ConsecutiveTimeouts; HoldWitnessMask = o.HoldWitnessMask; IsPursuer = o.IsPursuer; IsElite = o.IsElite;
+            PassiveId = o.PassiveId; MovedThisTurn = o.MovedThisTurn; FamiliarId = o.FamiliarId; RelicTurnsHeld = o.RelicTurnsHeld;
         }
     }
 
@@ -109,6 +136,35 @@ namespace Vaultbreakers.Core.Match
         public int WavesSpawned;
         public int InitialMonsters = -1;
         public int WaveMonstersSpawned;
+
+        /// <summary>
+        /// Deep copy for AI look-ahead ("what if I did X?"). The map and rules are shared (treated as read-only);
+        /// units, decks, statuses, loot, RNG and counters are copied, so commands applied to the clone never touch
+        /// the real match. The look-ahead only simulates the bot's OWN actions, never opponents' hidden hands.
+        /// </summary>
+        public MatchState Clone()
+        {
+            var c = new MatchState
+            {
+                Map = Map, Rules = Rules, Rng = new GameRandom(Rng.GetState()),
+                BankedValue = (int[])BankedValue.Clone(), BankedRelics = (int[])BankedRelics.Clone(),
+                TeamBankedRelics = TeamBankedRelics, RelicsOnMap = RelicsOnMap, Round = Round, Dread = Dread,
+                StartSeatOffset = StartSeatOffset, TurnIndexInRound = TurnIndexInRound, Phase = Phase,
+                WorldCursor = WorldCursor, WorldAttacksLeft = WorldAttacksLeft, WorldTargetId = WorldTargetId, WorldActing = WorldActing,
+                NextCardInstanceId = NextCardInstanceId, PursuersReleased = PursuersReleased, PursuersReleasedRound = PursuersReleasedRound,
+                PursuersSpawned = PursuersSpawned, WavesSpawned = WavesSpawned, InitialMonsters = InitialMonsters,
+                WaveMonstersSpawned = WaveMonstersSpawned
+            };
+            if (Pending != null)
+                c.Pending = new PendingAttack { AttackerId = Pending.AttackerId, DefenderId = Pending.DefenderId, StrikePips = Pending.StrikePips,
+                    StrikeCardInstanceId = Pending.StrikeCardInstanceId, StrikeEffectId = Pending.StrikeEffectId };
+            var decks = new Dictionary<Deck, Deck>();
+            foreach (Unit u in Units) c.Units.Add(u.Clone(decks));
+            foreach (var kv in GroundLoot) c.GroundLoot[kv.Key] = new List<LootItem>(kv.Value);
+            foreach (var kv in HiddenCaches) c.HiddenCaches[kv.Key] = new List<LootItem>(kv.Value);
+            c.SeatOrder.AddRange(SeatOrder);
+            return c;
+        }
 
         /// <summary>The relic target right now: the ruleset's, or 1 during sudden-death overtime.</summary>
         public int RelicTarget => Rules.TimeLimit == TimeLimitRule.Pursuers && PursuersReleased && Rules.OvertimeSuddenDeath

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NUnit.Framework;
+using Vaultbreakers.Core.AI;
 using Vaultbreakers.Core.Match;
 using Vaultbreakers.Core.Modes;
 using Vaultbreakers.Core.Random;
@@ -79,6 +80,46 @@ namespace Vaultbreakers.Tests
         {
             Console.WriteLine("| Setup | P | Avg rnds | Decisive | Draw | Vanguard | Duelist | Ranger | Arcanist | Delver | Mender | Eggs found/match |");
             Console.WriteLine("|---|---|---|---|---|---|---|---|---|---|---|---|");
+        }
+
+        /// <summary>
+        /// Difficulty ordering on the full roster. Each block of 4 matches uses ONE class line-up while the four levels
+        /// [Easy, Normal, Hard, Normal] rotate through the seats, so class strength cancels out of the comparison.
+        /// </summary>
+        [Test]
+        public void DifficultyOrderingFullRoster()
+        {
+            BotDifficulty[] levels = { BotDifficulty.Easy, BotDifficulty.Normal, BotDifficulty.Hard, BotDifficulty.Normal };
+            var wins = new Dictionary<BotDifficulty, int> { [BotDifficulty.Easy] = 0, [BotDifficulty.Normal] = 0, [BotDifficulty.Hard] = 0 };
+            const int n = 600;
+            var hardKos = new double[3];
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < n; i++)
+            {
+                var seats = new BotDifficulty[4];
+                for (int p = 0; p < 4; p++) seats[p] = levels[(p + i) % 4];
+                MatchController m = SimulationKit.BuildBotMatch(RulesetConfig.RelicRace(), 4, (ulong)(30000 + i), i, seats, Lineup(4, i / 4));
+                var mm = new MatchMetrics(m);
+                SimulationKit.RunToEnd(m);
+                if (mm.Winner >= 0) wins[seats[mm.Winner]]++;
+            }
+            Console.WriteLine($"Full roster, per-seat win rate (25% = fair): Easy {100.0 * wins[BotDifficulty.Easy] / n:F0}% · " +
+                              $"Normal {100.0 * wins[BotDifficulty.Normal] / (2.0 * n):F0}% · Hard {100.0 * wins[BotDifficulty.Hard] / n:F0}%  " +
+                              $"({sw.ElapsedMilliseconds / (double)n:F0} ms/match)");
+
+            // One Hard bot against three Normal bots (seat rotated).
+            int hardWins = 0;
+            for (int i = 0; i < n; i++)
+            {
+                var seats = new BotDifficulty[4];
+                for (int p = 0; p < 4; p++) seats[p] = p == i % 4 ? BotDifficulty.Hard : BotDifficulty.Normal;
+                MatchController m = SimulationKit.BuildBotMatch(RulesetConfig.RelicRace(), 4, (ulong)(40000 + i), i, seats, Lineup(4, i / 4));
+                var mm = new MatchMetrics(m);
+                SimulationKit.RunToEnd(m);
+                if (mm.Winner == i % 4) hardWins++;
+            }
+            Console.WriteLine($"1 Hard vs 3 Normal: Hard wins {100.0 * hardWins / n:F0}% (25% = no edge)");
+            Assert.Greater(wins[BotDifficulty.Hard], wins[BotDifficulty.Normal] / 2.0, "Hard must beat Normal per seat");
         }
 
         [Test]

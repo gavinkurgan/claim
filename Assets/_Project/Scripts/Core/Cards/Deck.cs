@@ -132,5 +132,15 @@ namespace Vaultbreakers.Core.Cards
         }
 
         public int TotalCards => _draw.Count + _hand.Count + _discard.Count + _exhaust.Count;
+
+        private Deck(GameRandom rng) { _rng = rng; }
+
+        /// <summary>Deep copy (cards are immutable and shared). Used by AI look-ahead.</summary>
+        public Deck Clone()
+        {
+            var d = new Deck(new GameRandom(_rng.GetState())) { HandLimit = HandLimit, ReshuffleCount = ReshuffleCount };
+            d._draw.AddRange(_draw); d._hand.AddRange(_hand); d._discard.AddRange(_discard); d._exhaust.AddRange(_exhaust);
+            return d;
+        }
     }
 }

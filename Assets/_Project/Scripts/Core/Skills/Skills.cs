@@ -43,6 +43,12 @@ namespace Vaultbreakers.Core.Skills
         public int Remaining(string skillId) => _remaining.TryGetValue(skillId, out int r) ? r : 0;
         public void Trigger(string skillId, int rounds) => _remaining[skillId] = rounds;
 
+        public void CopyFrom(CooldownTracker other)
+        {
+            _remaining.Clear();
+            foreach (var kv in other._remaining) _remaining[kv.Key] = kv.Value;
+        }
+
         public void Tick()
         {
             _keys.Clear();

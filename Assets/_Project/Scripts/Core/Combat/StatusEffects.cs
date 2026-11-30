@@ -92,6 +92,13 @@ namespace Vaultbreakers.Core.Combat
         }
 
         public bool Has(StatusType type) => IndexOf(type) >= 0;
+
+        public void CopyFrom(StatusContainer other)
+        {
+            _list.Clear();
+            _list.AddRange(other._list);
+            _stunImmunityTurns = other._stunImmunityTurns;
+        }
         public int StacksOf(StatusType type) { int i = IndexOf(type); return i < 0 ? 0 : _list[i].Stacks; }
         public void Remove(StatusType type) { int i = IndexOf(type); if (i >= 0) _list.RemoveAt(i); }
 

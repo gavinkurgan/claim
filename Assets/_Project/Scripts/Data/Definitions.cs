@@ -119,6 +119,16 @@ namespace Vaultbreakers.Data
         public FamiliarDefinition evolvesInto;
         public string prefabAddress;
 
+        /// <summary>Cosmetic color variants: a palette texture swap per FamiliarColors id ("natural", "dusk", … "gilded").</summary>
+        [Serializable]
+        public struct ColorVariant
+        {
+            public string colorId;
+            public Texture2D palette;      // replaces the shared palette on this familiar's material only
+            public GameObject extraVfx;    // optional: sparkle trail for Epic/Legendary
+        }
+        public List<ColorVariant> colorVariants = new List<ColorVariant>();
+
         [NonSerialized] private FamiliarDef _runtime;
         public FamiliarDef Runtime
         {

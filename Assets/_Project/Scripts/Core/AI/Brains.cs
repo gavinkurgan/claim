@@ -140,7 +140,7 @@ namespace Vaultbreakers.Core.AI
     {
         Easy,    // wanders 50% of turns, skips skills 60%, random reactions 60%
         Normal,  // greedy objective play
-        Hard     // + avoids rivals/pursuers while carrying relics, focuses the Marked holder, keeps reaction cards
+        Hard     // one-turn look-ahead (LookaheadPlanner) over moves, attacks, skills and Tricks; greedy fallback rules otherwise
     }
 
     /// <summary>Routes each seat to its own bot so a lobby can mix Easy/Normal/Hard bots (and autopilot seats).</summary>
@@ -192,10 +192,17 @@ namespace Vaultbreakers.Core.AI
 
         public BotDifficulty Difficulty => _difficulty;
 
+        /// <summary>Hard bots plan with a one-turn look-ahead (LookaheadPlanner); null for Easy/Normal.</summary>
+        private LookaheadPlanner _planner;
+        public LookaheadPlanner Planner => _planner;
+        public bool UseLookahead = true;
+
         public GameCommand ChooseTurnAction(MatchState s, Unit u)
         {
             _state = s;
             if (u.ApRemaining <= 0 || u.Deck == null) return new EndTurnCommand(u.Id);
+            if (_difficulty == BotDifficulty.Hard && UseLookahead)
+                return (_planner ??= new LookaheadPlanner()).Choose(s, u);
             if (_difficulty == BotDifficulty.Easy && _rng.Chance(0.5f))
             {
                 GameCommand blunder = RandomMove(s, u);   // Easy: wander 50% of the time

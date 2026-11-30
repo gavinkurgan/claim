@@ -17,6 +17,7 @@ Unity 6 LTS · C# · URP · Windows (Steam) first, Nintendo Switch second.
 | [05 Procedural Generation](docs/05_Procedural_Generation.md) | Dungeon pipeline + fairness pass, treasure, spawning, event deck, difficulty, Omens |
 | [06 Production Plan](docs/06_Production_Plan.md) | MVP → Vertical Slice → Early Access → 1.0 roadmaps, task breakdowns, MoSCoW, risks |
 | [07 Art Direction](docs/07_Art_Direction.md) | Pipeline, character/environment/UI style, animation lists, optimization, polygon budgets |
+| [13 Hard Bot, Familiar Colors & Design Q&A](docs/13_Hard_Bot_Colors_and_Design_QA.md) | Look-ahead Hard bot, cosmetic familiar colors, points-mode proposal, deck archetypes, battle flow vs the original, Unity work plan |
 | [12 Full Roster, Card Effects, Gear & Familiars](docs/12_Full_Roster_Balance.md) | Six playable classes, passives, Tricks, caches & eggs, gear/familiars in matches, class tuning, equipment rule |
 | [10 Dread Waves & Balance Round 4](docs/10_Dread_Waves_and_Balance_Round.md) | Escalation waves, Reclaimer telegraph, Delver re-tune, corrected bot difficulty |
 | [11 Content Catalog](docs/11_Content_Catalog.md) | What classes, items, familiars, monsters and art exist today vs designed |
@@ -38,7 +39,7 @@ registry, save/platform/Addressables services);
 
 ## Run the tests (no Unity needed)
 ```bash
-dotnet test Tests.DotNet                       # 63 tests, ~1 s
+dotnet test Tests.DotNet                       # 65 tests, ~1 s
 dotnet test Tests.DotNet --filter "FullyQualifiedName~BalanceSimulation" --logger "console;verbosity=detailed"
                                                # 300 all-bot matches of the default Relic Race
 dotnet test Tests.DotNet --filter "FullyQualifiedName~RivalryEvaluation" --logger "console;verbosity=detailed"

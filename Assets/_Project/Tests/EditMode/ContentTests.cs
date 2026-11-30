@@ -236,3 +236,58 @@ namespace Vaultbreakers.Tests
         }
     }
 }
+
+namespace Vaultbreakers.Tests
+{
+    public class FamiliarColorTests
+    {
+        private static Vaultbreakers.Core.Familiars.EggDef Egg()
+        {
+            var def = new Vaultbreakers.Core.Familiars.EggDef("egg_wyrmling", 1);
+            def.Outcomes.Add(new Vaultbreakers.Core.Familiars.HatchOutcome { FamiliarId = "emberling", Affinity = Vaultbreakers.Core.Familiars.Element.Ember });
+            def.Outcomes.Add(new Vaultbreakers.Core.Familiars.HatchOutcome { FamiliarId = "tidepup", Affinity = Vaultbreakers.Core.Familiars.Element.Tide });
+            return def;
+        }
+
+        [Test]
+        public void Colors_AreDeterministic_RarityOrdered_AndCosmeticOnly()
+        {
+            var tiers = new int[5];
+            var def = Egg();
+            for (ulong seed = 1; seed <= 20000; seed++)
+            {
+                var egg = new Vaultbreakers.Core.Familiars.EggInstance { EggDefId = def.Id, Seed = seed, Progress = 1 };
+                var a = Vaultbreakers.Core.Familiars.Hatchery.Hatch(egg, def);
+                var b = Vaultbreakers.Core.Familiars.Hatchery.Hatch(egg, def);
+                Assert.AreEqual(a.ColorId, b.ColorId, "fixed at discovery: no rerolls");
+                tiers[(int)a.ColorTier]++;
+            }
+            Assert.Greater(tiers[0], tiers[1]); Assert.Greater(tiers[1], tiers[2]); Assert.Greater(tiers[2], tiers[3]); Assert.Greater(tiers[3], tiers[4]);
+            Assert.That(tiers[0] / 20000.0, Is.InRange(0.67, 0.73));
+            Assert.That(tiers[4], Is.InRange(15, 70), "Legendary ≈ 0.2%");
+
+            // Cosmetic only: two instances differing only in color have identical stats.
+            var fam = new Vaultbreakers.Core.Familiars.FamiliarDef("pebblet") { PassiveBonus = new Vaultbreakers.Core.Combat.Stats { Defense = 1 } };
+            var plain = new Vaultbreakers.Core.Familiars.FamiliarInstance { FamiliarDefId = "pebblet", Level = 5 };
+            var gilded = new Vaultbreakers.Core.Familiars.FamiliarInstance { FamiliarDefId = "pebblet", Level = 5, ColorId = "gilded", ColorTier = Vaultbreakers.Core.Familiars.ColorTier.Legendary };
+            Assert.AreEqual(plain.EffectivePassive(fam), gilded.EffectivePassive(fam));
+        }
+
+        [Test]
+        public void ColorRoll_DoesNotChangeSpecies_AndLuckRaisesRareOdds()
+        {
+            var def = Egg();
+            int rareBase = 0, rareLucky = 0;
+            for (ulong seed = 1; seed <= 20000; seed++)
+            {
+                var egg = new Vaultbreakers.Core.Familiars.EggInstance { EggDefId = def.Id, Seed = seed, Progress = 1 };
+                var normal = Vaultbreakers.Core.Familiars.Hatchery.Hatch(egg, def);
+                var lucky = Vaultbreakers.Core.Familiars.Hatchery.Hatch(egg, def, colorLuck: 3);
+                Assert.AreEqual(normal.FamiliarDefId, lucky.FamiliarDefId, "color luck never changes the species");
+                if (normal.ColorTier >= Vaultbreakers.Core.Familiars.ColorTier.Rare) rareBase++;
+                if (lucky.ColorTier >= Vaultbreakers.Core.Familiars.ColorTier.Rare) rareLucky++;
+            }
+            Assert.Greater(rareLucky, rareBase * 2);
+        }
+    }
+}
